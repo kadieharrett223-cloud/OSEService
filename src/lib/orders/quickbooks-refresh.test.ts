@@ -13,6 +13,17 @@ function orderLine(overrides: Partial<RefreshOrderLine> = {}): RefreshOrderLine 
 }
 
 describe("re-entering a QuickBooks invoice", () => {
+  it("maps a retired exact SKU to its single approved active catalog alias on every import", () => {
+    const products = [{ id: "retired", sku: "4032XL", status: "Inactive" }, { id: "active", sku: "000023", status: "Active" }];
+    const lookup = buildSafeQboProductIdByAlias(products, [{ product_id: "active", alias: "4032XL" }]);
+    expect(resolveKnownQboProductId("4032XL", lookup, "retired")).toBe("active");
+    expect(resolveKnownQboProductId("4032XL", lookup)).toBe("active");
+    const plan = planQuickbooksOrderRefresh([invoiceLine({ product_id: "retired", qbo_sku: "4032XL", ordered_qty: 3 })], [orderLine({ product_id: "retired", ordered_qty: 3, approved_qty: 3 })], lookup);
+    expect(plan.updates[0]?.product_id).toBe("active");
+    expect(plan.inserts).toEqual([]);
+    const ambiguous = buildSafeQboProductIdByAlias([...products, { id: "other", sku: "000024", status: "Active" }], [{ product_id: "active", alias: "4032XL" }, { product_id: "other", alias: "4032XL" }]);
+    expect(ambiguous.has("4032XL")).toBe(false);
+  });
   it("restores the 4PC-6 lift identity despite Free Shipping in its product description", () => {
     const plan = planQuickbooksOrderRefresh([
       invoiceLine({ product_id: "product-lift", qbo_sku: "4PC-6", ordered_qty: 1,

@@ -94,7 +94,7 @@ export async function previewQboForwardIntake(firstPaymentByQboInvoiceId: Map<st
     fetchAllRows<InvoiceLine>((from, to) => supabase.from("qbo_invoice_lines").select("id,qbo_invoice_id,qbo_line_id,qbo_sku,source_description,ordered_qty,product_id").order("id").range(from, to)),
     fetchAllRows<Order>((from, to) => supabase.from("shipping_orders").select("id,source_invoice_id,duplicate_of_order_id,cancellation_status,review_status,order_number,customer_id,legacy_customer_name,customers(company_name,full_name)").order("id").range(from, to) as unknown as PromiseLike<{ data: Order[] | null; error: { message: string } | null }>),
     fetchAllRows<OrderLine>((from, to) => supabase.from("shipping_order_lines").select("shipping_order_id,qbo_invoice_line_id,product_id,ordered_qty,fulfilled_qty,fulfillment_status").order("id").range(from, to)),
-    fetchAllRows<{ id: string; sku: string | null; canonical_name?: string | null }>((from, to) => supabase.from("products").select("id,sku,canonical_name").order("id").range(from, to)),
+    fetchAllRows<{ id: string; sku: string | null; status?: string | null; canonical_name?: string | null }>((from, to) => supabase.from("products").select("id,sku,status,canonical_name").order("id").range(from, to)),
     fetchAllRows<{ product_id: string; alias: string | null }>((from, to) => supabase.from("product_aliases").select("product_id,alias").order("id").range(from, to)),
     fetchAllRows<{ qbo_invoice_line_id: string | null; status: string | null }>((from, to) => supabase.from("reviewed_obligation_resolutions").select("qbo_invoice_line_id,status").order("id").range(from, to)),
   ]);
@@ -103,7 +103,7 @@ export async function previewQboForwardIntake(firstPaymentByQboInvoiceId: Map<st
 
 export type QboForwardIntakeSnapshot = {
   invoices: Invoice[]; invoiceLines: InvoiceLine[]; orders: Order[]; orderLines: OrderLine[];
-  products: Array<{ id: string; sku: string | null; canonical_name?: string | null }>;
+  products: Array<{ id: string; sku: string | null; status?: string | null; canonical_name?: string | null }>;
   aliases: Array<{ product_id: string; alias: string | null }>;
   resolutions: Array<{ qbo_invoice_line_id: string | null; status: string | null }>;
 };

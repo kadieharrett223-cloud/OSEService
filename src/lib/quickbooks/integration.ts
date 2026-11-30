@@ -990,7 +990,7 @@ async function syncQuickbooksSnapshots(
   // A QBO SKU can be a deleted/suffixed form of an operational SKU.  Only aliases
   // already stored in the product catalog are eligible for automatic mapping.
   const [{ data: products, error: productsError }, { data: productAliases, error: aliasesError }] = await Promise.all([
-    supabase.from("products").select("id,sku"),
+    supabase.from("products").select("id,sku,status"),
     supabase.from("product_aliases").select("product_id,alias"),
   ]);
   if (productsError) throw new Error(productsError.message);

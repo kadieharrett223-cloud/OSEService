@@ -100,7 +100,7 @@ export function liveQuickBooksLineQuantities(rawPayload: { Line?: unknown[] } | 
  * newly-paid customer to the wrong queue.
  */
 export function buildSafeQboProductIdByAlias(
-  products: Array<{ id: string; sku: string | null }>,
+  products: Array<{ id: string; sku: string | null; status?: string | null }>,
   aliases: Array<{ product_id: string; alias: string | null }>,
 ) {
   const directProductIdsBySku = new Map<string, Set<string>>();
@@ -117,7 +117,20 @@ export function buildSafeQboProductIdByAlias(
   for (const alias of aliases) add(aliasProductIdsBySku, alias.alias, alias.product_id);
 
   const resolved = new Map<string, string>();
+  const statusById = new Map(products.map(product => [product.id, product.status?.toUpperCase()]));
   for (const [sku, productIds] of directProductIdsBySku) {
+    // An explicitly retired SKU must not override its unique active, approved
+    // alias. Unknown status retains the existing conservative direct-SKU rule.
+    if ([...productIds].every(id => statusById.get(id) === "INACTIVE")) {
+      const activeAliases = [...(aliasProductIdsBySku.get(sku) ?? [])]
+        .filter(id => statusById.get(id) === "ACTIVE");
+      if (activeAliases.length === 1) {
+        resolved.set(sku, activeAliases[0]!);
+        continue;
+      }
+      // Multiple active destinations require mapping review, never a guess.
+      if (activeAliases.length > 1) continue;
+    }
     if (productIds.size === 1) resolved.set(sku, [...productIds][0]!);
   }
   for (const [sku, productIds] of aliasProductIdsBySku) {

@@ -47,9 +47,14 @@ export function openQtyOf(line: DemandLineLike) {
  * operational demand remains in the list until its full ordered obligation is shipped or closed.
  */
 export function customerQueueObligationQty(line: DemandLineLike) {
+  // A uniquely matched current QBO obligation supersedes an older local
+  // quantity in either direction. MAX would resurrect a shipped seventh
+  // unit after the live invoice was edited from seven units to six.
+  if (line.canonical_obligation_qty != null) {
+    return Math.max(0, Number(line.canonical_obligation_qty));
+  }
   return Math.max(
     0,
-    Number(line.canonical_obligation_qty ?? 0),
     Number(line.approved_qty ?? 0),
     Number(line.ordered_qty ?? 0),
   );

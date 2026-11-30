@@ -3,6 +3,14 @@ import { getWarehouseDemandDisplay } from "./display-status";
 import { customerQueueObligationQty, dedupeDemandLines, excludeCompletedQboOrderSiblings, excludeCompletedQboSiblings, getCanonicalOpenDemandLines, isOpenCustomerQueueLine, isOpenDemandLine, netRecordedFulfilledQty, openQtyOf, totalOpenDemand, withLogicalFulfilledQty, withProvenFulfilledQty } from "./product-demand";
 
 describe("shared active logical demand", () => {
+  it("does not resurrect a seventh historical motor after all six current invoice units shipped", () => {
+    const line = { id: "historical", product_id: "motor", ordered_qty: 7, approved_qty: 7,
+      canonical_obligation_qty: 6, fulfilled_qty: 6, approval_status: "APPROVED", fulfillment_status: "PENDING" };
+    expect(customerQueueObligationQty(line)).toBe(6);
+    expect(isOpenCustomerQueueLine(line)).toBe(false);
+    expect(customerQueueObligationQty({ ...line, ordered_qty: 3, approved_qty: 3, canonical_obligation_qty: 8 })).toBe(8);
+    expect(customerQueueObligationQty({ ...line, canonical_obligation_qty: null })).toBe(7);
+  });
   it("removes a shipped lift's pending QBO copy using signed OCC event proof, not stale history", () => {
     const current = { id: "qbo-copy", product_id: "lift", qbo_invoice_line_id: "lift-line", parent_source_type: "QBO_INVOICE", approved_qty: 1, fulfilled_qty: 0, approval_status: "APPROVED", fulfillment_status: "PENDING" };
     const history = { id: "shipped-lift", product_id: "legacy-lift", logical_demand_key: "lift-line", approved_qty: 1, fulfilled_qty: 1, recorded_fulfilled_qty: 1, approval_status: "APPROVED", fulfillment_status: "FULFILLED" };

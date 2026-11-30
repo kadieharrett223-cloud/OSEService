@@ -53,7 +53,7 @@ const getCachedDashboardDataset = unstable_cache(async () => {
   ]);
 
   return { products, inventoryTransactions, allInventoryTransactions, containers, cases, installations, audits, stockRoutes };
-}, ["dashboard-read-model-open-inactive-demand-v9"], { revalidate: 60, tags: [INVENTORY_READ_MODEL_CACHE_TAG] });
+}, ["dashboard-read-model-authoritative-demand-v10"], { revalidate: 60, tags: [INVENTORY_READ_MODEL_CACHE_TAG] });
 
 type InventoryTransactionRow = {
   product_id: string | null;

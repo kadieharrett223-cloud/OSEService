@@ -26,6 +26,7 @@ import { loadInventoryStockHistory } from "@/lib/inventory/stock-history-read";
 type ProductRow = {
   id: string;
   sku: string | null;
+  status?: string | null;
   canonical_name: string | null;
   source_record_id?: string | null;
   inventory_group?: string | null;
@@ -251,8 +252,8 @@ type InventoryBaseDataset = {
 const getCachedInventoryBaseDataset = unstable_cache(async (): Promise<InventoryBaseDataset> => {
   const supabase = getSupabaseAdmin();
   const [productData, aliases, transactions, containerLines, displayGroupData, oldErpProducts] = await Promise.all([
-    fetchQueuePages((from, to) => supabase.from("products").select("id, sku, canonical_name, source_record_id, inventory_group, inventory_sort_order").neq("status", "Inactive").order("id").range(from, to), 1, 1000)
-      .catch(() => fetchQueuePages((from, to) => supabase.from("products").select("id, sku, canonical_name, source_record_id").neq("status", "Inactive").order("id").range(from, to), 1, 1000)),
+    fetchQueuePages((from, to) => supabase.from("products").select("id, sku, status, canonical_name, source_record_id, inventory_group, inventory_sort_order").order("id").range(from, to), 1, 1000)
+      .catch(() => fetchQueuePages((from, to) => supabase.from("products").select("id, sku, status, canonical_name, source_record_id").order("id").range(from, to), 1, 1000)),
     fetchQueuePages((from, to) => supabase.from("product_aliases").select("product_id, alias").order("id").range(from, to), 1, 1000),
     loadInventoryStockHistory(supabase),
     fetchQueuePages((from, to) => supabase.from("container_lines").select("product_id, on_order_qty, received_qty, container_id, containers (container_number, lifecycle_status, eta_confirmed_date, eta_estimated_date, port_date, entered_date)").order("id").range(from, to), 3),
@@ -261,7 +262,7 @@ const getCachedInventoryBaseDataset = unstable_cache(async (): Promise<Inventory
   ]);
   const products = (productData as unknown as ProductRow[]).sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
   return { products, aliases, transactions, containerLines, displayGroupData, oldErpProducts } as unknown as InventoryBaseDataset;
-}, ["inventory-base-read-model-single-eta-v5"], { revalidate: 300, tags: [INVENTORY_READ_MODEL_CACHE_TAG] });
+}, ["inventory-base-read-model-open-inactive-demand-v6"], { revalidate: 300, tags: [INVENTORY_READ_MODEL_CACHE_TAG] });
 
 function getAssignmentLabel(line: QueueLine) {
   const allocations = line.inventory_allocations ?? [];
@@ -311,7 +312,15 @@ export function projectInventoryDisplayModel(
 
   const groupNames = [...groupSortByName.entries()].sort((left, right) => left[1] - right[1]).map(([name]) => name);
 
-  const productRows = ((products ?? []) as ProductRow[]).filter(isOperationalInventoryProduct);
+  // Catalog retirement cannot erase an accepted, unshipped customer obligation.
+  // Keep retired identities while their canonical queue still contains demand,
+  // preserving retirement behavior without changing any product's saved status.
+  const openProductIds = new Set(sharedCanonicalQueue.canonicalLines
+    .filter(line => isOpenCustomerQueueLine(line) && sharedCanonicalQueue.queueByLineId.has(line.id))
+    .map(line => line.product_id));
+  const productRows = ((products ?? []) as ProductRow[]).filter(product =>
+    isOperationalInventoryProduct(product)
+    && (product.status !== "Inactive" || openProductIds.has(product.id)));
   const productAliasRows = (aliases ?? []) as ProductAliasRow[];
   const oldErpProductSourceRows = (oldErpProducts ?? []) as OldErpProductSourceRow[];
   const transactionRows = (transactions ?? []) as InventoryTransactionRow[];

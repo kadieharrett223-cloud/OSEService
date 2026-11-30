@@ -17,6 +17,15 @@ const preview = (s: QboForwardIntakeSnapshot) => buildQboForwardIntakePreview(s,
 const decision = (s: QboForwardIntakeSnapshot) => preview(s).lines[1]!.decision;
 
 describe("exact-source forward intake", () => {
+  it("uses the active approved alias even when a saved invoice line still names its retired duplicate", () => {
+    const s = snapshot();
+    s.products[1]!.status = "Inactive";
+    s.products.push({ id: "active-drain", sku: "000023", status: "Active" });
+    s.aliases.push({ product_id: "active-drain", alias: "OD-3198A" });
+    const before = JSON.stringify(s);
+    expect(preview(s).lines[1]).toMatchObject({ productId: "active-drain", decision: "AUTO_IMPORT" });
+    expect(JSON.stringify(s)).toBe(before);
+  });
   it("adds a missing physical sibling to an approved open parent using invoice-date fallback", () => {
     const s = snapshot();
     const before = JSON.stringify(s);

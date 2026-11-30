@@ -1,6 +1,6 @@
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { recalculateProductQueues } from "@/lib/product-queue";
-import { buildSafeQboProductIdByAlias, liveQuickBooksLineQuantities, qboSkuCandidates } from "./quickbooks-refresh";
+import { buildSafeQboProductIdByAlias, liveQuickBooksLineQuantities, qboSkuCandidates, resolveKnownQboProductId } from "./quickbooks-refresh";
 import { classifyQboForwardIntakeLine, isInventoryDemandQuickbooksLine, type QboForwardIntakeDecision } from "./qbo-forward-intake";
 import { canonicalProductSkuKey, isUnsafeGlobalProductAlias } from "@/lib/products/canonical-sku";
 import { isWithinAutomaticQboIntake, qboIntakePriorityDate } from "./qbo-intake-policy";
@@ -148,7 +148,7 @@ export function buildQboForwardIntakePreview(
       || (physicalParentLines.length > 0 && physicalParentLines.every((orderLine) => CLOSED_STATUSES.has(normalized(orderLine.fulfillment_status))
         || Number(orderLine.fulfilled_qty ?? 0) >= Number(orderLine.ordered_qty ?? 0)));
     const lines = (linesByInvoice.get(invoice.id) ?? []).map((line) => {
-      const productId = line.product_id ?? qboSkuCandidates(line.qbo_sku).map((sku) => productIdBySku.get(normalized(sku))).find(Boolean) ?? null;
+      const productId = resolveKnownQboProductId(line.qbo_sku, productIdBySku, line.product_id);
       // Only an unlinked representation of this item/quantity is ambiguous.
       // Another product already linked to its own QBO line is a sibling, not
       // evidence that this missing item is duplicated. Keep shipped legacy

@@ -47,6 +47,14 @@ it.skipIf(!process.env.OCC_RECONCILIATION_SNAPSHOT)('renders every stored order 
   const q:any={select(fields:string){selection=fields;detail=table==='shipping_orders'&&fields.includes('shipping_order_lines');return q},eq(k:string,v:any){rows=rows.filter(r=>r[k]===v);return q},neq(k:string,v:any){rows=rows.filter(r=>r[k]!==v);return q},in(k:string,v:any[]){rows=rows.filter(r=>v.includes(r[k]));return q},limit(n:number){to=n-1;return q},order(k:string,options:any={}){rows.sort((a,b)=>(options.ascending===false?-1:1)*String(a[k]??'').localeCompare(String(b[k]??'')));return q},range(a:number,b:number){from=a;to=b;return q},maybeSingle(){return Promise.resolve({data:rows[0]?selectedFields(detail?detailOrders.get(rows[0].id):rows[0],selection):null,error:null})},then(resolve:any,reject:any){return Promise.resolve({data:rows.slice(from,to+1).map(r=>selectedFields(detail?detailOrders.get(r.id):r,selection)),error:null}).then(resolve,reject)}};return q;
  }};
  const model=await loadInventoryDisplayModel();
+ // A shared queue row must survive the actual Inventory projection with its
+ // complete remaining obligation. Matching only coverage sums misses both
+ // retired-product omissions and phantom historical quantities.
+ for(const entry of model.canonicalQueue.queue){
+  const visible=model.displayRows.flatMap(row=>row.customerQueue).filter(row=>
+   model.canonicalQueue.queueByLineId.get(row.lineId)?.lineId===entry.lineId);
+  expect(visible.reduce((sum,row)=>sum+row.openQty,0),`Inventory omitted or changed ${entry.invoice}/${entry.lineId}`).toBe(entry.openQty);
+ }
  const reports:any[]=[];const issues:any[]=[];
  for(const order of data.shipping_orders){
   let tree:any;try{tree=await OrderPage({params:Promise.resolve({id:order.id}),searchParams:Promise.resolve({})});}catch(error:any){if(error.auditRedirect){reports.push({orderId:order.id,invoice:order.order_number,redirect:error.auditRedirect});continue;}throw error;}

@@ -17,6 +17,17 @@ const preview = (s: QboForwardIntakeSnapshot) => buildQboForwardIntakePreview(s,
 const decision = (s: QboForwardIntakeSnapshot) => preview(s).lines[1]!.decision;
 
 describe("exact-source forward intake", () => {
+  it("imports an unmapped paired label once when both approved aliases identify one active product", () => {
+    const s = snapshot();
+    s.invoiceLines[1] = { ...s.invoiceLines[1]!, qbo_sku: "4PHDXL-12A (4PHDXLA-12)", product_id: null };
+    s.products[1] = { id: "drain", sku: "000020", status: "Active" };
+    s.aliases = [{ product_id: "drain", alias: "4PHDXL-12A" }, { product_id: "drain", alias: "4PHDXLA-12" }];
+    expect(preview(s).lines[1]).toMatchObject({ productId: "drain", decision: "AUTO_IMPORT", quantity: 1 });
+    s.orderLines.push({ ...s.orderLines[0]!, qbo_invoice_line_id: "missing-line", product_id: "drain" });
+    expect(decision(s)).toBe("ALREADY_REPRESENTED");
+    s.orderLines[1]!.fulfilled_qty = 1;
+    expect(decision(s)).toBe("CLOSED");
+  });
   it("uses the active approved alias even when a saved invoice line still names its retired duplicate", () => {
     const s = snapshot();
     s.products[1]!.status = "Inactive";

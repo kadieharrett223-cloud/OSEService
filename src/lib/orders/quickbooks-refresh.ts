@@ -157,6 +157,16 @@ export function resolveKnownQboProductId(
   // QBO sync.  Only an unknown/ambiguous QBO label may retain the existing
   // identity; it is not safe to infer a replacement from that label.
   if (aliasProductId) return aliasProductId;
+  // QBO sometimes displays two approved model names as "SKU (alternate SKU)".
+  // Accept this only when BOTH exact labels independently resolve to the same
+  // product. A partial match or conflicting alternative must remain in review.
+  const pairedAliases = String(qboSku ?? "").trim().toUpperCase()
+    .match(/^([A-Z0-9-]+)\s+\(([A-Z0-9-]+)\)$/);
+  if (pairedAliases) {
+    const primary = productIdByAlias.get(pairedAliases[1]!);
+    const alternate = productIdByAlias.get(pairedAliases[2]!);
+    if (primary && primary === alternate) return primary;
+  }
   return itemIdentityChanged ? null : existingProductId ?? null;
 }
 

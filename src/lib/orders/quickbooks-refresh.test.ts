@@ -13,6 +13,15 @@ function orderLine(overrides: Partial<RefreshOrderLine> = {}): RefreshOrderLine 
 }
 
 describe("re-entering a QuickBooks invoice", () => {
+  it("recognizes paired model labels only when both approved aliases identify the same product", () => {
+    const label = "4PHDXL-12A (4PHDXLA-12)";
+    const lookup = new Map([["4PHDXL-12A", "lift"], ["4PHDXLA-12", "lift"]]);
+    expect(resolveKnownQboProductId(label, lookup)).toBe("lift");
+    expect(resolveKnownQboProductId(label, new Map([["4PHDXL-12A", "lift"]]))).toBeNull();
+    expect(resolveKnownQboProductId(label, new Map([["4PHDXL-12A", "lift"], ["4PHDXLA-12", "other"]]))).toBeNull();
+    expect(resolveKnownQboProductId(label, new Map([...lookup, [label, "exact"]]))).toBe("exact");
+    expect(resolveKnownQboProductId("4PHDXL-12A (220V)", lookup)).toBeNull();
+  });
   it("maps a retired exact SKU to its single approved active catalog alias on every import", () => {
     const products = [{ id: "retired", sku: "4032XL", status: "Inactive" }, { id: "active", sku: "000023", status: "Active" }];
     const lookup = buildSafeQboProductIdByAlias(products, [{ product_id: "active", alias: "4032XL" }]);

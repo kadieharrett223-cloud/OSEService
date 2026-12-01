@@ -9,6 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { isAdminUnlockedForUser } from "@/lib/admin-access";
 import { isOpenDemandLine } from "@/lib/demand/product-demand";
 import { loadInventoryDisplayModel } from "@/lib/inventory/inventory-display-model";
+import { loadOrderTableColumnSet } from "@/lib/orders/orders-schema-columns";
 import {
   validateProductCoverage,
   type LineCoverage,
@@ -558,18 +559,6 @@ function itemStatusClass(label: string) {
   return "bg-[#eef2f7] text-[#334155]";
 }
 
-async function loadTableColumnSet(
-  supabase: ReturnType<typeof getSupabaseAdmin>,
-  tableName: string,
-  candidates: string[],
-) {
-  const results = await Promise.all(candidates.map(async (column) => ({
-    column,
-    error: (await supabase.from(tableName).select(column).limit(1)).error,
-  })));
-  return new Set(results.filter((result) => !result.error).map((result) => result.column));
-}
-
 function buildShippingOrderSelect(columnSet: Set<string>, lineColumnSet: Set<string>) {
   const columns = [
     "id",
@@ -765,8 +754,8 @@ export default async function OrderDetailPage({
   const normalizedError = String(error ?? "").replace(/\+/g, " ").toLowerCase();
 
   const [shippingOrderColumnSet, shippingOrderLineColumnSet, attachmentColumns, shipmentColumns, fulfillmentColumns] = await Promise.all([
-    loadTableColumnSet(supabase, "shipping_orders", ["fulfillment_method", "cancellation_status", "cancellation_reason"]),
-    loadTableColumnSet(supabase, "shipping_order_lines", [
+    loadOrderTableColumnSet("shipping_orders", ["fulfillment_method", "cancellation_status", "cancellation_reason"]),
+    loadOrderTableColumnSet("shipping_order_lines", [
       "ordered_qty", "approved_qty", "fulfilled_qty", "approval_status", "warehouse_status", "fulfillment_status",
       "allocation_status", "priority", "queue_position_start", "queue_position_count", "queue_position_override",
       "customer_queue_paused", "customer_queue_pause_reason",
@@ -774,9 +763,9 @@ export default async function OrderDetailPage({
       "suggested_assignment_source", "suggested_container_id", "fulfillment_source", "fulfillment_supplier",
       "fulfillment_reference", "fulfillment_tracking", "fulfillment_notes",
     ]),
-    loadTableColumnSet(supabase, "order_attachments", ["id", "document_type", "note", "is_restricted"]),
-    loadTableColumnSet(supabase, "order_shipments", ["id", "created_by", "created_at", "idempotency_key"]),
-    loadTableColumnSet(supabase, "fulfillments", ["fulfillment_type"]),
+    loadOrderTableColumnSet("order_attachments", ["id", "document_type", "note", "is_restricted"]),
+    loadOrderTableColumnSet("order_shipments", ["id", "created_by", "created_at", "idempotency_key"]),
+    loadOrderTableColumnSet("fulfillments", ["fulfillment_type"]),
   ]);
   const hasOrderShipmentsTables = shipmentColumns.has("id");
   const hasOrderAttachmentsTable = attachmentColumns.has("id");

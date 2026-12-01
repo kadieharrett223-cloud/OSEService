@@ -10,6 +10,7 @@ import { INVENTORY_READ_MODEL_CACHE_TAG } from "@/lib/inventory/inventory-read-c
 import { CANONICAL_CUSTOMER_QUEUE_CACHE_TAG } from "@/lib/demand/canonical-customer-queue-cache";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { recommendWarehouseOrderIds } from "@/lib/orders/warehouse-recommendations";
+import { decodeQueueCache, encodeQueueCache } from "@/lib/demand/queue-cache-codec";
 
 async function fetchAllRows<T>(
   fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
@@ -131,7 +132,7 @@ async function fetchRowsByIds<T>(
   return rows;
 }
 
-async function getOrdersDatasetFromDatabase() {
+async function getOrdersSourceFromDatabase() {
     const supabase = getSupabaseAdmin();
     const { error: duplicateParentColumnError } = await supabase.from("shipping_orders").select("duplicate_of_order_id").limit(1);
     const ordersSelect = buildOrdersSelect(!duplicateParentColumnError);
@@ -141,7 +142,7 @@ async function getOrdersDatasetFromDatabase() {
       .eq("status", "OPEN");
     const manualMappingSkus = (manualMappingRows ?? []).map((row) => String((row as { source_sku?: string | null }).source_sku ?? "").trim().toUpperCase());
 
-    const [directLines, qboParentRows, inventoryModel] = await Promise.all([
+    const [directLines, qboParentRows] = await Promise.all([
       fetchAllRows((from, to) => supabase
         .from("shipping_order_lines")
         .select(`
@@ -177,7 +178,6 @@ async function getOrdersDatasetFromDatabase() {
         .eq("source_type", "QBO_INVOICE")
         .order("created_at", { ascending: false })
         .range(from, to)),
-      loadInventoryDisplayModel(),
     ]);
     const parentIds = [...new Set([
       ...(directLines as Array<{ shipping_order_id?: string }>).map((line) => line.shipping_order_id),
@@ -190,7 +190,6 @@ async function getOrdersDatasetFromDatabase() {
       .order("created_at", { ascending: false })
       .order("id", { ascending: true }));
 
-    const manualMappingSkuSet = new Set(manualMappingSkus);
     const directLinesByOrder = new Map<string, OrderSummary["shipping_order_lines"]>();
     for (const line of directLines as Array<{ shipping_order_id?: string; [key: string]: unknown }>) {
       if (!line.shipping_order_id) continue;
@@ -208,6 +207,24 @@ async function getOrdersDatasetFromDatabase() {
       if (leftCreated !== rightCreated) return rightCreated - leftCreated;
       return right.id.localeCompare(left.id);
     });
+    return { allOrders, manualMappingSkus };
+}
+
+// Keep database reads cached independently. Next bypasses an inner unstable_cache
+// while rebuilding an outer one; caching the whole projection forced the shared
+// inventory/queue readers to rebuild instead of using their already-warm caches.
+const getCachedOrdersSource = unstable_cache(
+  async () => encodeQueueCache(await getOrdersSourceFromDatabase()),
+  ["orders-list-source-v1"],
+  { revalidate: 300, tags: [ORDERS_PROJECTION_CACHE_TAG, INVENTORY_READ_MODEL_CACHE_TAG, CANONICAL_CUSTOMER_QUEUE_CACHE_TAG] },
+);
+
+export async function getCachedOrdersDataset() {
+    const [{ allOrders, manualMappingSkus }, inventoryModel] = await Promise.all([
+      getCachedOrdersSource().then(encoded => decodeQueueCache<Awaited<ReturnType<typeof getOrdersSourceFromDatabase>>>(encoded)),
+      loadInventoryDisplayModel(),
+    ]);
+    const manualMappingSkuSet = new Set(manualMappingSkus);
     const { coverageByLineId, coverageByProduct, canonicalProductKeyById } = inventoryModel;
     const floorQuantityByProduct = new Map([...coverageByProduct].map(([key, coverage]) => [key, coverage.currentSupply]));
     const reservedQuantityByProduct = new Map([...coverageByProduct].map(([key, coverage]) => [key,
@@ -272,12 +289,3 @@ async function getOrdersDatasetFromDatabase() {
 
   return { projectedOrders, tabCounts };
 }
-
-// The list page used to re-read every order line, allocation, and on-floor ledger event for
-// every navigation. Cache only the derived read model briefly; actions already revalidate the
-// orders route, and the source records remain the sole inventory and fulfillment authority.
-export const getCachedOrdersDataset = unstable_cache(
-  getOrdersDatasetFromDatabase,
-  ["orders-list-read-model-v8-authoritative-quantity"],
-  { revalidate: 300, tags: [ORDERS_PROJECTION_CACHE_TAG, INVENTORY_READ_MODEL_CACHE_TAG, CANONICAL_CUSTOMER_QUEUE_CACHE_TAG] },
-);

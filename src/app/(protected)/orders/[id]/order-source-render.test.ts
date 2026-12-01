@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { resolveProductCoverage } from "@/lib/fulfillment/suggested-allocation";
 
 const fixture = vi.hoisted(() => ({ db: null as any, model: null as any }));
+vi.mock("next/cache", () => ({ unstable_cache: (fn: unknown) => fn }));
 vi.mock("@/lib/auth", () => ({ requireUser: async () => ({ id: "synthetic-user" }) }));
 vi.mock("@/lib/admin-access", () => ({ isAdminUnlockedForUser: async () => false }));
 vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdmin: () => fixture.db }));

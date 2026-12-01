@@ -1,180 +1,128 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { attachmentBatchError, prepareAttachment } from "@/lib/uploads/prepare-photo";
 
-type SelectedFile = {
-  id: string;
-  file: File;
-  previewUrl: string | null;
-  selectedAt: string;
-};
+type SelectedFile = { id: string; file: File; previewUrl: string | null };
+const formatBytes = (n: number) => n < 1024 * 1024 ? (n / 1024).toFixed(0) + " KB" : (n / 1024 / 1024).toFixed(1) + " MB";
 
-const MAX_UPLOAD_BATCH_BYTES = 3_800_000;
-
-function formatBytes(size: number) {
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-export function AttachmentDropzone({
-  uploadedBy,
-}: {
-  uploadedBy: string;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
+export function AttachmentDropzone({ uploadedBy }: { uploadedBy: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const selectedRef = useRef<SelectedFile[]>([]);
+  const busyRef = useRef(false);
+  const errorRef = useRef<string | null>(null);
   const [selected, setSelected] = useState<SelectedFile[]>([]);
-  const [dragActive, setDragActive] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
 
-  const hasFiles = selected.length > 0;
-
-  const previewCount = useMemo(() => selected.filter((item) => item.previewUrl).length, [selected]);
-
-  function filesToSelected(files: File[]) {
-    return files.map((file) => ({
-      id: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2)}`,
-      file,
-      previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
-      selectedAt: new Date().toISOString(),
-    }));
+  function showError(message: string | null) {
+    errorRef.current = message;
+    setSelectionError(message);
+  }
+  function commit(next: SelectedFile[]) {
+    selectedRef.current = next;
+    setSelected(next);
   }
 
-  function syncInputFiles(files: File[]) {
-    if (!inputRef.current) return;
-    const dataTransfer = new DataTransfer();
-    files.forEach((file) => dataTransfer.items.add(file));
-    inputRef.current.files = dataTransfer.files;
-  }
-
-  function updateFiles(files: File[], append = true) {
-    const nextFiles = append ? [...selected.map((item) => item.file), ...files] : files;
-    const totalBytes = nextFiles.reduce((total, file) => total + file.size, 0);
-    if (totalBytes > MAX_UPLOAD_BATCH_BYTES) {
-      setSelectionError("This upload is too large. Keep each upload batch under 3.8 MB; you can upload additional files in a separate batch.");
-      return;
-    }
-    setSelectionError(null);
-    const incoming = filesToSelected(files);
-
-    setSelected((current) => {
-      const combined = append
-        ? [...current, ...incoming]
-        : incoming;
-
-      const uniqueById = combined.filter((item, index, list) => list.findIndex((candidate) => candidate.id === item.id) === index);
-      const nextFiles = uniqueById.map((item) => item.file);
-
-      syncInputFiles(nextFiles);
-      return uniqueById;
-    });
-  }
-
-  function removeFile(fileId: string) {
-    setSelected((current) => {
-      const removing = current.find((item) => item.id === fileId);
-      if (removing?.previewUrl) {
-        URL.revokeObjectURL(removing.previewUrl);
-      }
-
-      const next = current.filter((item) => item.id !== fileId);
-      syncInputFiles(next.map((item) => item.file));
-      return next;
-    });
-  }
-
-  function onInputChange(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? []);
-    updateFiles(files, true);
-  }
-
-  function onDrop(event: React.DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setDragActive(false);
-    const files = Array.from(event.dataTransfer.files ?? []);
-    if (files.length === 0) return;
-    updateFiles(files, true);
-  }
-
+  // FormData is authoritative: camera files must not depend on assigning a
+  // synthetic FileList, which can fail on mobile browsers.
   useEffect(() => {
+    const form = root.current?.closest("form");
+    if (!form) return;
+    const attach = (event: FormDataEvent) => {
+      event.formData.delete("attachments");
+      for (const item of selectedRef.current) event.formData.append("attachments", item.file, item.file.name);
+    };
+    const guard = (event: SubmitEvent) => {
+      if (busyRef.current || errorRef.current) {
+        event.preventDefault();
+        root.current?.querySelector<HTMLElement>('[role="alert"], [role="status"]')?.focus();
+      }
+    };
+    const reset = () => {
+      selectedRef.current.forEach(item => { if (item.previewUrl) URL.revokeObjectURL(item.previewUrl); });
+      commit([]);
+      showError(null);
+    };
+    form.addEventListener("formdata", attach);
+    form.addEventListener("submit", guard, true);
+    form.addEventListener("reset", reset);
     return () => {
-      selected.forEach((item) => {
-        if (item.previewUrl) {
-          URL.revokeObjectURL(item.previewUrl);
-        }
-      });
+      form.removeEventListener("formdata", attach);
+      form.removeEventListener("submit", guard, true);
+      form.removeEventListener("reset", reset);
+      selectedRef.current.forEach(item => { if (item.previewUrl) URL.revokeObjectURL(item.previewUrl); });
     };
   }, []);
 
-  return (
-    <div className="space-y-3">
-      <input
-        ref={inputRef}
-        id="attachments"
-        type="file"
-        name="attachments"
-        className="sr-only"
-        accept=".jpg,.jpeg,.png,.heic,.pdf,.mp4"
-        multiple
-        onChange={onInputChange}
-      />
+  async function addFiles(files: File[]) {
+    if (!files.length || busyRef.current) return;
+    busyRef.current = true;
+    setPreparing(true);
+    showError(null);
+    try {
+      const prepared: File[] = [];
+      for (const file of files) prepared.push(await prepareAttachment(file));
+      const nextFiles = [...selectedRef.current.map(item => item.file), ...prepared];
+      const error = attachmentBatchError(nextFiles);
+      if (error) throw new Error(error);
+      const incoming = prepared.map(file => ({
+        id: crypto.randomUUID(),
+        file,
+        previewUrl: /^image\/(jpeg|png|webp|gif)$/i.test(file.type) ? URL.createObjectURL(file) : null,
+      }));
+      commit([...selectedRef.current, ...incoming]);
+    } catch (error) {
+      showError(error instanceof Error ? error.message : "The photo could not be prepared. Please try again.");
+    } finally {
+      busyRef.current = false;
+      setPreparing(false);
+    }
+  }
+  function onInputChange(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    void addFiles(files);
+  }
+  function remove(id: string) {
+    const item = selectedRef.current.find(item => item.id === id);
+    if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    commit(selectedRef.current.filter(item => item.id !== id));
+    showError(null);
+  }
 
-      <div
-        onDragOver={(event) => {
-          event.preventDefault();
-          setDragActive(true);
-        }}
-        onDragLeave={(event) => {
-          event.preventDefault();
-          setDragActive(false);
-        }}
-        onDrop={onDrop}
-        onClick={() => inputRef.current?.click()}
-        className={`cursor-pointer rounded-lg border border-dashed px-4 py-5 text-center transition ${
-          dragActive ? "border-[#d50917] bg-[#fff5f5]" : "border-[#c9d1dd] bg-[#f8fafc]"
-        }`}
-      >
-        <p className="text-sm font-medium text-[#253247]">Drag files here</p>
-        <p className="my-1 text-xs text-[#64748b]">or</p>
-        <span className="inline-flex rounded-md border border-[#d0d7e2] bg-white px-3 py-1.5 text-xs font-medium text-[#334155]">Upload Files</span>
-        <p className="mt-1 text-xs text-[#64748b]">Supports JPG, PNG, HEIC, PDF, MP4 · up to 3.8 MB per upload</p>
+  return <div ref={root} className="space-y-3">
+    <input ref={input} type="file" name="attachments" className="sr-only" aria-label="Choose attachments" accept="image/*,.heic,.pdf,video/mp4" multiple onChange={onInputChange} />
+    <input ref={camera} type="file" className="sr-only" aria-label="Take a photo" accept="image/*" capture="environment" onChange={onInputChange} />
+    <div className={"rounded-xl border border-dashed p-4 text-center " + (dragActive ? "border-red-500 bg-red-50" : "border-slate-300 bg-slate-50")}
+      onDragOver={event => { event.preventDefault(); setDragActive(true); }}
+      onDragLeave={() => setDragActive(false)}
+      onDrop={event => { event.preventDefault(); setDragActive(false); void addFiles(Array.from(event.dataTransfer.files)); }}>
+      <p className="mb-3 text-sm font-semibold text-slate-700">Add photos or documents</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <button type="button" className="btn-secondary min-h-11" disabled={preparing} onClick={() => camera.current?.click()}>Take photo</button>
+        <button type="button" className="btn-secondary min-h-11" disabled={preparing} onClick={() => input.current?.click()}>Choose files</button>
       </div>
-
-      {selectionError ? <p role="alert" className="rounded-md border border-[#fecaca] bg-[#fff5f5] p-2 text-sm font-medium text-[#991b1b]">{selectionError}</p> : null}
-
-      {hasFiles ? (
-        <div className="space-y-2 rounded-md border border-[#eceff4] bg-white p-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#64748b]">
-            {selected.length} file(s) selected • {previewCount} image preview(s)
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {selected.map((item) => (
-              <div key={item.id} className="rounded-md border border-[#ececec] p-2">
-                <div className="mb-2 flex h-20 items-center justify-center rounded bg-[#f5f7fb]">
-                  {item.previewUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={item.previewUrl} alt={item.file.name} className="h-full w-full rounded object-cover" />
-                  ) : (
-                    <span className="text-xs text-[#64748b]">{item.file.type || "File"}</span>
-                  )}
-                </div>
-                <p className="truncate text-sm font-semibold" title={item.file.name}>{item.file.name}</p>
-                <p className="text-xs text-[#6a6a6a]">{formatBytes(item.file.size)}</p>
-                <p className="text-xs text-[#6a6a6a]">Upload date: {new Date(item.selectedAt).toLocaleString()}</p>
-                <p className="text-xs text-[#6a6a6a]">Uploaded by: {uploadedBy}</p>
-                <button
-                  type="button"
-                  className="mt-2 text-xs font-semibold text-[#b20610]"
-                  onClick={() => removeFile(item.id)}
-                >
-                  Delete
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      <p className="mt-3 text-xs text-slate-600">Large photos are resized for upload. JPG, PNG, HEIC, PDF or MP4 · 3.8 MB per batch.</p>
     </div>
-  );
+    {preparing ? <p role="status" tabIndex={-1} className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">Preparing photo… Please wait before uploading.</p> : null}
+    {selectionError ? <div role="alert" tabIndex={-1} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+      <p>{selectionError}</p>
+      <button type="button" className="mt-2 min-h-11 font-semibold underline" onClick={() => showError(null)}>Dismiss and keep previous selection</button>
+    </div> : null}
+    {selected.length ? <div className="space-y-3 rounded-lg border border-slate-200 p-3">
+      <p role="status" className="text-sm font-semibold">{selected.length} file(s) ready. Tap Upload Files below to save.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {selected.map(item => <div key={item.id} className="min-w-0 rounded-lg border border-slate-200 p-2">
+          {item.previewUrl ? <img src={item.previewUrl} alt={item.file.name} className="mb-2 h-28 w-full rounded object-contain" /> : null}
+          <p className="break-all text-sm font-medium">{item.file.name}</p>
+          <p className="text-xs text-slate-600">{formatBytes(item.file.size)} · {uploadedBy}</p>
+          <button type="button" disabled={preparing} className="mt-1 min-h-11 text-sm font-semibold text-red-800" onClick={() => remove(item.id)}>Remove file</button>
+        </div>)}
+      </div>
+    </div> : null}
+  </div>;
 }

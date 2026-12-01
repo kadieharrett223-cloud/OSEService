@@ -25,6 +25,24 @@ body {
   font-family: var(--font-body), "Segoe UI", sans-serif;
 }
 
+.occ-navigation { min-width: 0; }
+.occ-navigation-toggle { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem .75rem; background: #10141b; color: white; font-weight: 600; }
+.occ-navigation-toggle button { min-height: 44px; padding: .5rem .75rem; border: 1px solid #64748b; border-radius: .5rem; white-space: nowrap; }
+.occ-navigation-panel { display: none; }
+.occ-navigation[data-open="true"] .occ-navigation-panel { display: block; }
+@media (min-width: 768px) {
+  .occ-navigation-toggle { display: none; }
+  .occ-navigation-panel { display: block; position: sticky; top: 0; max-height: 100dvh; overflow-y: auto; }
+  .occ-navigation-panel > aside { min-height: 100dvh; }
+}
+@media (max-width: 767px) {
+  .occ-navigation-panel { max-height: 70dvh; overflow-y: auto; }
+  .occ-navigation-panel a { min-height: 44px; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea { font-size: 16px !important; }
+  .btn-primary, .btn-secondary, .btn-ghost, .btn-danger { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  h1 { overflow-wrap: anywhere; }
+}
+
 h1,
 h2,
 h3,

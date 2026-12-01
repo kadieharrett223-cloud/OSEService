@@ -41,6 +41,7 @@ import {
   uploadOrderAttachmentAction,
 } from "../actions";
 import { AttachmentDropzone } from "@/app/(protected)/cases/new/attachment-dropzone";
+import { UploadSubmitButton } from "@/app/(protected)/upload-submit-button";
 import { AutoSubmitSelect } from "./auto-submit-select";
 import { LineFulfillmentPanel } from "./line-fulfillment-panel";
 import { ShipmentHistoryCard } from "./shipment-history-card";
@@ -1759,6 +1760,8 @@ export default async function OrderDetailPage({
           </section>
 
           <section className="order-last mt-6 rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-sm" id="documents">
+            {message?.startsWith("Uploaded ") ? <p role="status" className="mb-3 rounded-lg bg-green-50 p-3 text-sm font-semibold text-green-900">{message}</p> : null}
+            {error ? <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-900">{error.replace(/\+/g, " ")}</p> : null}
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-xl font-semibold text-[#111827]">Documents</h2>
@@ -1773,7 +1776,7 @@ export default async function OrderDetailPage({
                 <div className="grid gap-3 md:grid-cols-[180px_1fr_auto] md:items-end">
                   <label className="text-xs font-semibold text-[#64748b]">Document type<select name="document_type" defaultValue={orderRecord.fulfillment_method === "WILL_CALL" ? "PICKUP_RECEIPT" : "OTHER"} className="input mt-1"><option value="OTHER">Other</option><option value="BOL">BOL</option><option value="PACKING_LIST">Packing list</option><option value="PICKUP_RECEIPT">Pickup acknowledgment</option><option value="DRIVERS_LICENSE">Driver's license</option><option value="CUSTOMER_DOCUMENT">Customer document</option><option value="INSTALLATION">Installation</option><option value="PHOTO">Photo</option></select></label>
                   <label className="text-xs font-semibold text-[#64748b]">Note<input name="document_note" className="input mt-1" placeholder="Optional note" /></label>
-                  <button type="submit" className="btn-primary">Upload Files</button>
+                  <UploadSubmitButton />
                 </div>
               </form>
             ) : <p className="mt-4 text-sm text-[#b45309]">Document storage is not available in the current schema.</p>}

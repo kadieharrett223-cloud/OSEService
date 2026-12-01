@@ -1,6 +1,7 @@
 "use server";
 
 import crypto from "node:crypto";
+import { MAX_UPLOAD_BATCH_BYTES } from "@/lib/uploads/prepare-photo";
 import { hasMappingSourceProblem, MAPPING_SOURCE_ERROR } from "@/lib/orders/other-source-safety";
 import { saveOrderNote } from "@/lib/orders/save-order-note";
 import { revalidatePath } from "next/cache";
@@ -2623,7 +2624,11 @@ export async function uploadOrderAttachmentAction(formData: FormData) {
     : { data: null };
 
   if (!orderId || files.length === 0) {
-    redirect(`/orders/${orderId ?? ""}`);
+    redirect(`/orders/${orderId ?? ""}?error=${encodeURIComponent("Choose a photo or document before uploading.")}#documents`);
+  }
+
+  if (files.reduce((total, file) => total + file.size, 0) > MAX_UPLOAD_BATCH_BYTES) {
+    redirect(`/orders/${orderId}?error=${encodeURIComponent("These files exceed 3.8 MB together. Upload fewer files at a time.")}#documents`);
   }
 
   for (const file of files) {
@@ -2675,7 +2680,7 @@ export async function uploadOrderAttachmentAction(formData: FormData) {
 
   revalidateOrdersList();
   revalidatePath(`/orders/${orderId}`);
-  redirect(`/orders/${orderId}`);
+  redirect(`/orders/${orderId}?message=${encodeURIComponent(`Uploaded ${files.length} file(s) successfully.`)}#documents`);
 }
 
 export async function deleteOrderAttachmentAction(formData: FormData) {

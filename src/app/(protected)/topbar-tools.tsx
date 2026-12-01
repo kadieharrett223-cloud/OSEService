@@ -5,6 +5,7 @@ import { Suspense, type FormEvent } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 function toTitle(segment: string) {
+  if (/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(segment)) return "Details";
   return segment
     .replace(/-/g, " ")
     .replace(/\b\w/g, (char) => char.toUpperCase());

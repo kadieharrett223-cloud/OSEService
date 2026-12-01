@@ -10,6 +10,7 @@ import { getQuickbooksConnectionStatus } from "@/lib/quickbooks/integration";
 import { unstable_cache } from "next/cache";
 import { Suspense } from "react";
 import { NavigationFeedback } from "@/app/(protected)/navigation-feedback";
+import { MobileNavigation } from "@/app/(protected)/mobile-navigation";
 
 const getCachedQuickbooksIndicator = unstable_cache(
   async () => {
@@ -89,5 +90,5 @@ function HeaderFallback() {
 }
 
 export default function ProtectedLayout({ children }: { children: React.ReactNode }) {
-  return <div className="flex min-h-screen flex-col bg-[#f5f7fa]"><Suspense fallback={null}><NavigationFeedback /></Suspense><div className="h-1 w-full bg-[#d50917]" /><div className="grid w-full flex-1 md:grid-cols-[264px_1fr]"><Suspense fallback={<SidebarFallback />}><ProtectedSidebar /></Suspense><div className="flex min-w-0 flex-col"><Suspense fallback={<HeaderFallback />}><ProtectedHeader /></Suspense><main className="px-4 py-3 md:px-6 md:py-4">{children}</main></div></div></div>;
+  return <div className="flex min-h-screen flex-col bg-[#f5f7fa]"><Suspense fallback={null}><NavigationFeedback /></Suspense><div className="h-1 w-full bg-[#d50917]" /><div className="grid w-full flex-1 md:grid-cols-[264px_minmax(0,1fr)]"><MobileNavigation><Suspense fallback={<SidebarFallback />}><ProtectedSidebar /></Suspense></MobileNavigation><div className="flex min-w-0 flex-col"><Suspense fallback={<HeaderFallback />}><ProtectedHeader /></Suspense><main className="min-w-0 px-3 py-3 sm:px-4 md:px-6 md:py-4">{children}</main></div></div></div>;
 }

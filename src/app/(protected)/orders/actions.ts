@@ -2,6 +2,7 @@
 
 import crypto from "node:crypto";
 import { MAX_UPLOAD_BATCH_BYTES } from "@/lib/uploads/prepare-photo";
+import { loadOrderTableColumnSet } from "@/lib/orders/orders-schema-columns";
 import { hasMappingSourceProblem, MAPPING_SOURCE_ERROR } from "@/lib/orders/other-source-safety";
 import { saveOrderNote } from "@/lib/orders/save-order-note";
 import { revalidatePath } from "next/cache";
@@ -2637,6 +2638,7 @@ export async function uploadOrderAttachmentAction(formData: FormData) {
     }
   }
 
+  const attachmentColumns = await loadOrderTableColumnSet("order_attachments", ["document_type", "note", "is_restricted", ...(shipmentId ? ["shipment_id"] : [])]);
   for (const file of files) {
     const fileExtension = getFileExtension(file.name) || "bin";
     const safeFileName = `${Date.now()}-${crypto.randomUUID()}.${fileExtension}`;
@@ -2661,10 +2663,10 @@ export async function uploadOrderAttachmentAction(formData: FormData) {
       file_size: file.size,
       mime_type: file.type || null,
       uploaded_by: accessUser?.id ?? null,
-      ...((await loadTableColumnSet(adminClient, "order_attachments", ["document_type"])).has("document_type") ? { document_type: documentType } : {}),
-      ...((await loadTableColumnSet(adminClient, "order_attachments", ["note"])).has("note") ? { note: documentNote } : {}),
-      ...((await loadTableColumnSet(adminClient, "order_attachments", ["is_restricted"])).has("is_restricted") ? { is_restricted: documentType === "DRIVERS_LICENSE" } : {}),
-      ...((shipmentId && (await loadTableColumnSet(adminClient, "order_attachments", ["shipment_id"])).has("shipment_id")) ? { shipment_id: shipmentId } : {}),
+      ...(attachmentColumns.has("document_type") ? { document_type: documentType } : {}),
+      ...(attachmentColumns.has("note") ? { note: documentNote } : {}),
+      ...(attachmentColumns.has("is_restricted") ? { is_restricted: documentType === "DRIVERS_LICENSE" } : {}),
+      ...((shipmentId && attachmentColumns.has("shipment_id")) ? { shipment_id: shipmentId } : {}),
     } as never;
     const { error: dbError } = await adminClient.from("order_attachments").insert(attachmentPayload);
 
@@ -2678,8 +2680,9 @@ export async function uploadOrderAttachmentAction(formData: FormData) {
     details: { file_count: files.length },
   });
 
-  revalidateOrdersList();
-  revalidatePath(`/orders/${orderId}`);
+  // Documents do not change inventory, fulfillment or the Orders list. The
+  // redirect renders fresh attachment rows without expiring shared stock/queue
+  // caches (or the order path's shared read dependencies).
   redirect(`/orders/${orderId}?message=${encodeURIComponent(`Uploaded ${files.length} file(s) successfully.`)}#documents`);
 }
 
@@ -2725,9 +2728,7 @@ export async function deleteOrderAttachmentAction(formData: FormData) {
     details: { file_name: attachmentRow.file_name },
   });
 
-  revalidateOrdersList();
-  revalidatePath(`/orders/${orderId}`);
-  redirect(`/orders/${orderId}`);
+  redirect(`/orders/${orderId}?message=Document+removed#documents`);
 }
 
 export async function updateDeniedArchiveReasonAction(formData: FormData) {

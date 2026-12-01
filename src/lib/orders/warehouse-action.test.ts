@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({
   moved: [{ id: "open" }] as Array<{ id: string }>,
 }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`REDIRECT:${url}`); } }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), unstable_cache: (fn: unknown) => fn }));
 vi.mock("@/lib/auth", () => ({ requireUser: vi.fn(async () => ({ fullName: "Operator" })) }));
 vi.mock("@/lib/product-queue", () => ({ recalculateProductQueues: vi.fn() }));
 vi.mock("@/lib/demand/canonical-customer-queue-cache", () => ({ revalidateCanonicalCustomerQueue: vi.fn() }));

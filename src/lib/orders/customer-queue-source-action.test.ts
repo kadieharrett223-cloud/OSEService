@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const orderId = "11111111-1111-4111-8111-111111111111";
 const state = vi.hoisted(() => ({ calls: [] as Array<{ table: string; operation: string; payload?: Record<string, unknown> }>, saved: [{ id: "line" }] as Array<{ id: string }>, sourceError: null as null | { message: string } }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`REDIRECT:${url}`); } }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), unstable_cache: (fn: unknown) => fn }));
 vi.mock("@/lib/auth", () => ({ requireUser: vi.fn(async () => ({ id: "test-session", fullName: "Operator" })) }));
 vi.mock("@/lib/product-queue", () => ({ recalculateProductQueues: vi.fn() }));
 vi.mock("@/lib/demand/canonical-customer-queue-cache", () => ({ revalidateCanonicalCustomerQueue: vi.fn() }));

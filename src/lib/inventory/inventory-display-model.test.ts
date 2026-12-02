@@ -6,6 +6,19 @@ vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdmin: vi.fn() }));
 import { projectInventoryDisplayModel } from "./inventory-display-model";
 import { dashboardAvailabilitySummary } from "./dashboard-stock";
 
+it("finds the same tire changer by alternate aliases and hyphen placement without changing stock", () => {
+  const queue = { canonicalLines: [], qboInvoiceLines: [], queue: [], queueByLineId: new Map() } as unknown as Parameters<typeof projectInventoryDisplayModel>[2];
+  const base = { products: [{ id: "tire", sku: "000047", canonical_name: "FB-T-999E Tire Changer" }],
+    aliases: [{ product_id: "tire", alias: "T999-E" }, { product_id: "tire", alias: "RIM-LOCK-DELUXE" }], oldErpProducts: [], displayGroupData: [],
+    transactions: [{ product_id: "tire", bucket: "ON_FLOOR", delta: 7, source_type: "RECOUNT" }], containerLines: [] };
+  for (const query of ["t999", "T-999E", "t999-e", "rim-lock-deluxe"]) {
+    const model = projectInventoryDisplayModel(base, {}, queue, query);
+    expect(model.displayRows).toHaveLength(1);
+    expect(model.displayRows[0]).toMatchObject({ productId: "tire", onFloor: 7, openDemand: 0, availableNow: 7, incoming: 0 });
+  }
+  expect(projectInventoryDisplayModel(base, {}, queue, "T650").displayRows).toEqual([]);
+});
+
 it("keeps Dashboard and Inventory availability aligned across complete stock, demand and incoming reservations", () => {
   const products = [
     { id: "lift", sku: "LIFT", canonical_name: "Lift" },

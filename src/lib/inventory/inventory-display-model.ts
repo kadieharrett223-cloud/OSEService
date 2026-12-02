@@ -753,7 +753,15 @@ export function projectInventoryDisplayModel(
     })
     .filter((row) => {
       if (!q) return true;
-      return `${row.sku} ${row.productName}`.toLowerCase().includes(q);
+      const query = q.toLowerCase();
+      const compactQuery = query.replace(/[^a-z0-9]/g, "");
+      const labels = [row.sku, row.productName, ...productAliasRows
+        .filter(alias => alias.product_id && row.productIds.includes(alias.product_id))
+        .map(alias => alias.alias ?? "")];
+      return labels.some(label => {
+        const text = label.toLowerCase();
+        return text.includes(query) || Boolean(compactQuery && text.replace(/[^a-z0-9]/g, "").includes(compactQuery));
+      });
     })
     .sort((left, right) => {
       if (left.groupSort !== right.groupSort) return left.groupSort - right.groupSort;

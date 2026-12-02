@@ -1352,7 +1352,7 @@ export default async function OrderDetailPage({
       ? "Cancelled"
       : completedStatus !== null
       ? completedStatus
-      : requiresMappingReview && !item.productId && !item.shippingLine?.product_id
+      : !item.productId && !item.shippingLine?.product_id && !item.isNonInventory
         ? "Needs fixing"
       : fulfilled > 0
         ? "Partially Shipped"

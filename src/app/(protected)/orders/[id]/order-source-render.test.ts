@@ -27,17 +27,18 @@ it("never borrows another product's shipment controls for an unmapped invoice ro
   const resolution = resolveProductCoverage("TRAY", { floorAvailableByProduct: new Map([["TRAY", 1]]), queueLinesByProduct: new Map([["TRAY", [{ id: line.id, product_id: "TRAY", remaining_qty: 1, priority: "NORMAL", queue_position_start: 1, approved_at: null, created_at: "2026-11-01", has_live_allocation: false }]]]), containerSupplyByProduct: new Map() });
   fixture.model = { coverageByLineId: resolution.lines, coverageByProduct: new Map([["TRAY", resolution]]), containerSupplyByProduct: new Map(), canonicalProductKeyById: new Map([["tray", "TRAY"]]), canonicalQueue: { queueByLineId: new Map([[line.id, { position: "1" }]]), queueByLogicalDemandKey: new Map() } };
   const tree = await OrderPage({ params: Promise.resolve({ id: "order" }), searchParams: Promise.resolve({}) });
-  const rows: Array<{ text: string; selections: string[] }> = [];
+  const rows: Array<{ text: string; status: string; selections: string[] }> = [];
   const text = (e: any): string => typeof e === "string" || typeof e === "number" ? String(e) : Array.isArray(e) ? e.map(text).join("") : e?.props ? text(e.props.children) : "";
   const visit = (e: any) => { if (!e || typeof e !== "object") return; if (Array.isArray(e)) { e.forEach(visit); return; }
     if (e.type === "summary" && String(e.props.className).includes("grid-cols-")) {
       const selections: string[] = [];
       const find = (x: any) => { if (!x || typeof x !== "object") return; if (Array.isArray(x)) { x.forEach(find); return; } if (x.props?.line?.ownerOrderId) selections.push(x.props.line.id); find(x.props?.children); }; find(e);
-      rows.push({ text: text(e), selections });
+      rows.push({ text: text(e), status: text(React.Children.toArray(e.props.children)[6]), selections });
     } visit(e.props?.children);
   }; visit(tree);
   expect(rows.find(r => r.text.includes("UNKNOWN-LIFT"))?.selections).toEqual([]);
   expect(rows.find(r => r.text.includes("UNKNOWN-LIFT"))?.text).toContain("Needs fixing");
   expect(rows.find(r => r.text.includes("UNKNOWN-LIFT"))?.text).toContain("Product mapping missing");
+  expect(rows.find(r => r.text.includes("UNKNOWN-LIFT"))?.status).toBe("Needs fixing");
   expect(rows.find(r => r.text.startsWith("TRAY"))?.selections).toEqual(["tray-line"]);
 });

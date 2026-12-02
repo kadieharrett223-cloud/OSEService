@@ -18,6 +18,7 @@ it("never borrows another product's shipment controls for an unmapped invoice ro
   const invoice = { id: "invoice", invoice_number: "TEST", invoice_date: "2026-11-01", payment_status: "PAID", raw_payload: { Line: [
     { Id: "1", DetailType: "SalesItemLineDetail", Description: "Unmapped lift", SalesItemLineDetail: { Qty: 1, ItemRef: { name: "UNKNOWN-LIFT" } } },
     { Id: "2", DetailType: "SalesItemLineDetail", Description: "Tray", SalesItemLineDetail: { Qty: 1, ItemRef: { name: "TRAY" } } },
+    { Id: "3", DetailType: "SalesItemLineDetail", Description: "Misc accessories", SalesItemLineDetail: { Qty: 1, ItemRef: { name: "MISC ASSESSORIES" } } },
   ] } };
   const order = { id: "order", order_number: "TEST", source_invoice_id: "invoice", source_type: "QBO_INVOICE", review_status: "APPROVED", created_at: "2026-11-01", legacy_customer_name: "Synthetic customer", qbo_invoices: invoice, shipping_order_lines: [line] };
   const data: Record<string, any[]> = { shipping_orders: [order], shipping_order_lines: [line], qbo_invoices: [invoice], products: [{ id: "tray", ...line.products }] };
@@ -41,4 +42,9 @@ it("never borrows another product's shipment controls for an unmapped invoice ro
   expect(rows.find(r => r.text.includes("UNKNOWN-LIFT"))?.text).toContain("Product mapping missing");
   expect(rows.find(r => r.text.includes("UNKNOWN-LIFT"))?.status).toBe("Needs fixing");
   expect(rows.find(r => r.text.startsWith("TRAY"))?.selections).toEqual(["tray-line"]);
+  const miscRow = rows.find(r => r.text.includes("MISC ASSESSORIES"));
+  expect(miscRow?.status).toBe("N/A");
+  expect(miscRow?.selections).toEqual([]);
+  expect(miscRow?.text).toContain("No mapping needed");
+  expect(miscRow?.text).not.toContain("Needs fixing");
 });

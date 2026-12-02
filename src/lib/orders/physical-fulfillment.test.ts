@@ -28,6 +28,14 @@ function line(overrides: Partial<PhysicalFulfillmentLine> = {}): PhysicalFulfill
 }
 
 describe("physical fulfillment totals", () => {
+  it("excludes Misc items from physical totals even when previously mapped", () => {
+    const misc = line({ legacy_item_code: "MISC ASSESSORIES", products: { sku: "000999", canonical_name: "Misc Accessories" } });
+    expect(isNonInventoryPhysicalLine(misc)).toBe(true);
+    expect(getPhysicalFulfillmentTotals([misc])).toEqual({ ordered: 0, fulfilled: 0, remaining: 0, lineCount: 0 });
+    expect(getCanonicalPhysicalOrderSummary({ rawPayload: { Line: [
+      { Id: "1", DetailType: "SalesItemLineDetail", SalesItemLineDetail: { Qty: 1, ItemRef: { name: "Misc Accessories" } } },
+    ] }, lines: [] }).remaining).toBe(0);
+  });
   it("counts real lifts whose descriptions advertise a bundle discount", () => {
     const summary = getCanonicalPhysicalOrderSummary({
       rawPayload: invoicePayload([["4PXW-10", 6], ["Discount-1", 1]], {
@@ -498,8 +506,8 @@ describe("physical fulfillment totals", () => {
       ],
     });
 
-    expect(john).toMatchObject({ lineCount: 1, ordered: 1, fulfilled: 1, remaining: 0, isComplete: true });
-    expect(john.items[0].line?.product_id).toBe("4032-6");
+    expect(john).toMatchObject({ lineCount: 0, ordered: 0, fulfilled: 0, remaining: 0 });
+    expect(john.items).toEqual([]);
     expect(bryant).toMatchObject({ lineCount: 3, ordered: 4, fulfilled: 0, remaining: 4, isComplete: false });
     expect(bryant.items.map((item) => item.line?.product_id)).not.toContain("4032-6");
     expectInvariant(john);

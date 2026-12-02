@@ -46,6 +46,12 @@ describe("QBO forward intake classifier", () => {
     expect(classifyQboForwardIntakeLine({ ...cleanMappedPhysicalLine, isInventoryDemandLine: false })).toBe("NO_INVENTORY_DEMAND");
   });
 
+  it.each(["Misc", "MISC ASSESSORIES", "MISC_ACCESSORIES", "Miscellaneous Charge"])("never requires inventory mapping for %s", (sku) => {
+    const demand = isInventoryDemandQuickbooksLine({ qbo_sku: sku, ordered_qty: 2, product_id: "stale-mapping" });
+    expect(demand).toBe(false);
+    expect(classifyQboForwardIntakeLine({ ...cleanMappedPhysicalLine, isInventoryDemandLine: demand, hasMappedProduct: false })).toBe("NO_INVENTORY_DEMAND");
+  });
+
   it("keeps an exactly mapped physical product in demand despite QBO display metadata", () => {
     const qboLine = { qbo_sku: "4PC-6", source_description: "Olympic 4PC-6 service entry", ordered_qty: 1 };
     expect(isInventoryDemandQuickbooksLine({ ...qboLine, product_id: "product-4pc" })).toBe(true);

@@ -4,6 +4,9 @@ import { evaluateOrderHealth, shouldSurfaceOrderHealthIssue } from "./order-heal
 const line = (overrides = {}) => ({ id: "line-1", product_id: "product-1", ordered_qty: 1, approved_qty: 1, fulfilled_qty: 0, approval_status: "APPROVED", fulfillment_status: "PENDING", warehouse_status: "APPROVED", queue_position_start: 1, queue_position_count: 1, ...overrides });
 
 describe("order health diagnostics", () => {
+  it("does not report unmapped Misc accessories as a physical mapping failure", () => {
+    expect(evaluateOrderHealth({ lines: [line({ product_id: null, legacy_item_code: "MISC ASSESSORIES" })] })).toEqual([]);
+  });
   it("reports a clean mapped open line", () => {
     expect(evaluateOrderHealth({ lines: [line()] })).toEqual([]);
   });

@@ -7,10 +7,12 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { recalculateProductQueues } from "@/lib/product-queue";
 import { revalidateOrdersProjection } from "@/lib/orders/orders-projection-cache";
 import { isUnsafeGlobalProductAlias } from "@/lib/products/canonical-sku";
+import { isMiscNonInventoryItem } from "@/lib/orders/misc-non-inventory";
 
 type MappingQueueEntry = {
   id: string;
   source_sku: string;
+  source_description: string | null;
   source_system: string;
   source_record_id: string | null;
 };
@@ -109,13 +111,16 @@ export async function resolveManualProductMappingAction(formData: FormData) {
   }
 
   const { data: rawEntry, error: entryError } = await queueTable
-    .select("id, source_sku, source_system, source_record_id")
+    .select("id, source_sku, source_description, source_system, source_record_id")
     .eq("id", queueId)
     .maybeSingle();
   const entry = rawEntry as unknown as MappingQueueEntry | null;
 
   if (entryError || !entry) {
     redirect(`/product-mappings?error=${encodeURIComponent(entryError?.message ?? "Mapping queue entry not found")}`);
+  }
+  if (isMiscNonInventoryItem(entry.source_sku, entry.source_description)) {
+    redirect(`/product-mappings?message=${encodeURIComponent("Misc items are non-inventory; no mapping is required.")}`);
   }
 
   const affectedProductIds = new Set<string>([productId]);
@@ -175,6 +180,9 @@ export async function createFocusedProductMappingAction(formData: FormData) {
 
   const sourceSku = value(formData, "sourceSku");
   const sourceDescription = value(formData, "sourceDescription");
+  if (isMiscNonInventoryItem(sourceSku, sourceDescription)) {
+    redirect(`/product-mappings?message=${encodeURIComponent("Misc items are non-inventory; no mapping is required.")}`);
+  }
   const productId = value(formData, "productId");
   const returnTo = value(formData, "returnTo");
   if (!sourceSku || !productId) {
@@ -272,6 +280,9 @@ export async function resolveProductMappingForSkuAction(formData: FormData) {
   await requireUser();
   const sourceSku = value(formData, "sourceSku");
   const sourceDescription = value(formData, "sourceDescription");
+  if (isMiscNonInventoryItem(sourceSku, sourceDescription)) {
+    redirect(`/product-mappings?message=${encodeURIComponent("Misc items are non-inventory; no mapping is required.")}`);
+  }
   const productId = value(formData, "productId");
   const note = value(formData, "resolutionNote");
   const supabase = getSupabaseAdmin();

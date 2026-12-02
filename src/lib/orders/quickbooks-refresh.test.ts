@@ -262,6 +262,14 @@ describe("re-entering a QuickBooks invoice", () => {
     expect(plan.skippedUnmapped).toHaveLength(0);
   });
 
+  it.each(["Misc", "MISC ASSESSORIES", "Miscellaneous Accessories", "Misc Charge:MISC Service (deleted)"])("does not import or request mapping for %s", (sku) => {
+    const plan = planQuickbooksOrderRefresh([invoiceLine({ qbo_sku: sku, product_id: "stale-product", ordered_qty: 1 })], [], new Map());
+    expect(plan.inserts).toEqual([]);
+    expect(plan.updates).toEqual([]);
+    expect(plan.skippedUnmapped).toEqual([]);
+    expect(isOpenCustomerQueueLine({ id: "misc", product_id: "stale-product", legacy_item_code: sku, approved_qty: 1, ordered_qty: 1, fulfilled_qty: 0, approval_status: "APPROVED", fulfillment_status: "PENDING" })).toBe(false);
+  });
+
   it("links an exact shipped legacy line to a deleted QBO SKU without creating new demand", () => {
     const plan = planQuickbooksOrderRefresh(
       [invoiceLine({ id: "qbo-mid-rise", qbo_line_id: "1", product_id: null, qbo_sku: "MRSL-6-1 (deleted)", ordered_qty: 1 })],
@@ -319,16 +327,15 @@ describe("re-entering a QuickBooks invoice", () => {
     expect(plan.skippedUnmapped).toHaveLength(0);
   });
 
-  it("allows mapped misc charge lines to refresh as physical demand", () => {
+  it("keeps mapped Misc charges non-inventory under Kadie's Misc rule", () => {
     const plan = planQuickbooksOrderRefresh(
       [invoiceLine({ id: "misc-line", qbo_sku: "Misc Charge", source_description: "4032-6 Three level lift", product_id: "product-lift" })],
       [],
       aliases,
     );
 
-    expect(plan.inserts).toEqual([
-      { qboInvoiceLineId: "misc-line", productId: "product-lift", orderedQty: 2, qboSku: "Misc Charge", qboLineId: "1" },
-    ]);
+    expect(plan.inserts).toEqual([]);
+    expect(plan.skippedUnmapped).toEqual([]);
   });
 
   it("never turns a Synchrony refund balance adjustment into customer demand", () => {

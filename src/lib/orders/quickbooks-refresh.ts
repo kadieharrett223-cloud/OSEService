@@ -5,6 +5,8 @@
  * — can be tested directly.
  */
 
+import { isMiscNonInventoryItem } from "./misc-non-inventory";
+
 export type RefreshInvoiceLine = {
   id: string;
   qbo_line_id?: string | null;
@@ -199,12 +201,10 @@ export function isAlwaysNonInventoryQuickbooksLine(line: { qbo_sku?: string | nu
   // Keep the actual item name intact so Shipping/Delivery charge SKUs still
   // stay non-inventory, even if their descriptions also say "free".
   const description = withoutFreeShippingBenefits(String(line.source_description ?? "").trim().toLowerCase());
-  return sku === "note"
+  return isMiscNonInventoryItem(line.qbo_sku, line.source_description)
+    || sku === "note"
     || sku.startsWith("note:")
-    // A miscellaneous charge can stand in for a real product on older
-    // invoices, so it is not globally non-inventory.  A Synchrony/refund
-    // balance correction, however, is accounting-only and must never become
-    // customer demand or block a completed shipment.
+    // Accounting corrections must never become physical customer demand.
     || /discount|shipping|freight|delivery|sales tax|tax adjustment|synchrony\s+balance\s+adjustment|balance\s+adjustment.*refund|refund\s+error/.test(quickbooksInventoryClassificationText(sku, description));
 }
 

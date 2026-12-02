@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { createFocusedProductMappingAction, resolveProductMappingForSkuAction } from "./actions";
 import { ProductPicker } from "./product-picker";
+import { isMiscNonInventoryItem } from "@/lib/orders/misc-non-inventory";
 
 type SearchParams = Promise<{ message?: string; error?: string; source_sku?: string; source_description?: string; order_id?: string }>;
 type MappingQueueRow = {
@@ -34,6 +35,7 @@ export default async function ProductMappingsPage({ searchParams }: { searchPara
   const supabase = getSupabaseAdmin();
   const focusedSourceSku = String(params.source_sku ?? "").trim().toUpperCase();
   const focusedDescription = String(params.source_description ?? "").trim();
+  const focusedNonInventory = isMiscNonInventoryItem(focusedSourceSku, focusedDescription);
   const [{ data: rawQueueRows, error: queueError }, { data: rawProducts, error: productsError }] = await Promise.all([
     supabase
       .from("manual_product_mapping_queue")
@@ -42,7 +44,9 @@ export default async function ProductMappingsPage({ searchParams }: { searchPara
       .order("created_at", { ascending: true }),
     supabase.from("products").select("id, sku, canonical_name").eq("status", "Active").order("sku"),
   ]);
-  const queueRows = (rawQueueRows as unknown as MappingQueueRow[] | null)?.filter((entry) => !focusedSourceSku || entry.source_sku.trim().toUpperCase() === focusedSourceSku) ?? null;
+  const queueRows = (rawQueueRows as unknown as MappingQueueRow[] | null)?.filter((entry) =>
+    !isMiscNonInventoryItem(entry.source_sku, entry.source_description)
+    && (!focusedSourceSku || entry.source_sku.trim().toUpperCase() === focusedSourceSku)) ?? null;
   const products = rawProducts as unknown as ProductRow[] | null;
   const mappingGroups = Array.from((queueRows ?? []).reduce((groups, entry) => {
     const key = entry.source_sku.trim().toUpperCase();
@@ -82,7 +86,7 @@ export default async function ProductMappingsPage({ searchParams }: { searchPara
 
       {focusedSourceSku ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#f1d3a4] bg-[#fff8ec] p-3 text-sm text-[#915b12]">
-          <span>Showing the QuickBooks item that needs mapping: <strong>{focusedSourceSku}</strong></span>
+          <span>{focusedNonInventory ? "Non-inventory item — no mapping required:" : "Showing the QuickBooks item that needs mapping:"} <strong>{focusedSourceSku}</strong></span>
           {params.order_id ? <a href={`/orders/${encodeURIComponent(params.order_id)}`} className="btn-secondary text-xs">Back to order</a> : null}
         </div>
       ) : null}
@@ -131,7 +135,7 @@ export default async function ProductMappingsPage({ searchParams }: { searchPara
         {!mappingGroups.length ? <p className="p-6 text-sm text-[#64748b]">No open manual mappings are queued.</p> : null}
       </div>
 
-      {focusedSourceSku && !queueRows?.length ? (
+      {focusedSourceSku && !focusedNonInventory && !queueRows?.length ? (
         <section className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-sm">
           <h2 className="text-xl font-semibold text-[#111827]">Map This QuickBooks Item</h2>
           <p className="mt-1 text-sm text-[#5a5a5a]">{focusedSourceSku}{focusedDescription ? ` — ${focusedDescription}` : ""}</p>

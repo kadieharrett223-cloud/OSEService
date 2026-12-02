@@ -1,5 +1,6 @@
 import { getCanonicalPhysicalOrderSummary, getPhysicalFulfillmentTotals } from "./physical-fulfillment";
 import { isMappingSourceBypass } from "./other-source-safety";
+import { isMiscNonInventoryItem } from "./misc-non-inventory";
 
 export type HealthSeverity = "INFO" | "WARNING" | "ERROR";
 
@@ -98,6 +99,7 @@ export function evaluateOrderHealth(input: OrderHealthInput): OrderHealthIssue[]
   }
 
   for (const line of input.lines) {
+    if (isMiscNonInventoryItem(line.legacy_item_code, line.products?.sku, line.products?.canonical_name, line.qbo_invoice_lines?.qbo_sku)) continue;
     const product = productLabel(line);
     const open = remaining(line);
     const shipped = shipmentQtyByLine.get(line.id) ?? 0;

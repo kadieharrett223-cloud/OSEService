@@ -9,12 +9,16 @@
  */
 
 import { excludeReviewedObligationResolutions, type ReviewedObligationResolution } from "./reviewed-obligation-resolutions";
+import { isMiscNonInventoryItem } from "@/lib/orders/misc-non-inventory";
 
 export const CLOSED_DEMAND_STATES = ["FULFILLED", "SHIPPED", "ARCHIVED", "CANCELLED", "DENIED", "REMOVED", "REPLACED"];
 
 export type DemandLineLike = {
   id: string;
   product_id?: string | null;
+  legacy_item_code?: string | null;
+  products?: { sku?: string | null; canonical_name?: string | null } | null;
+  qbo_invoice_lines?: { qbo_sku?: string | null; source_description?: string | null } | null;
   approved_qty?: number | null;
   ordered_qty?: number | null;
   canonical_obligation_qty?: number | null;
@@ -97,6 +101,8 @@ export function withLogicalFulfilledQty<T extends DemandLineLike>(lines: T[]): T
 
 /** Customer List demand includes every remaining physical obligation that has not been cancelled, voided, duplicated, or shipped. */
 export function isOpenDemandLine(line: DemandLineLike) {
+  if (isMiscNonInventoryItem(line.legacy_item_code, line.products?.sku, line.products?.canonical_name,
+    line.qbo_invoice_lines?.qbo_sku, line.qbo_invoice_lines?.source_description)) return false;
   // When a legacy record is linked to a live QBO invoice, the current QBO
   // line identities are the authoritative list of what was bought. A
   // leftover OLD_ERP-only line must never manufacture customer demand for an

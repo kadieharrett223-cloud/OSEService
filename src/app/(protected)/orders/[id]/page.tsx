@@ -1618,6 +1618,8 @@ export default async function OrderDetailPage({
                           <span>
                             {isCancelled ? (
                               <span className="inline-flex rounded-lg border border-[#fecaca] bg-[#fff7f7] px-3 py-2 text-xs font-semibold text-[#b91c1c]">Closed</span>
+                            ) : item.isNonInventory ? (
+                              <span className="text-xs text-[#64748b]">No mapping needed</span>
                             ) : line ? (
                               <span className="inline-flex rounded-lg border border-[#d9e2f7] bg-white px-3 py-2 text-xs font-semibold text-[#334155]">Manage</span>
                             ) : item.productId ? (
@@ -1632,7 +1634,7 @@ export default async function OrderDetailPage({
                             )}
                           </span>
                         </summary>
-                        {line && !isCancelled ? <div className="border-t border-[#eef2f7] bg-[#fafbfc] px-4 py-4">
+                        {line && !isCancelled && !item.isNonInventory ? <div className="border-t border-[#eef2f7] bg-[#fafbfc] px-4 py-4">
                           <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-[#dbe3ee] bg-white px-3 py-2 text-sm font-semibold text-[#334155]">
                             <span>FULFILLMENT · {item.sku ?? line.products?.sku ?? "Item"} · Qty {remainingQty}</span>
                             <span className="text-[#94a3b8]">→</span>

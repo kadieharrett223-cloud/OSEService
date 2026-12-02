@@ -37,5 +37,7 @@ it("never borrows another product's shipment controls for an unmapped invoice ro
     } visit(e.props?.children);
   }; visit(tree);
   expect(rows.find(r => r.text.includes("UNKNOWN-LIFT"))?.selections).toEqual([]);
+  expect(rows.find(r => r.text.includes("UNKNOWN-LIFT"))?.text).toContain("Needs fixing");
+  expect(rows.find(r => r.text.includes("UNKNOWN-LIFT"))?.text).toContain("Product mapping missing");
   expect(rows.find(r => r.text.startsWith("TRAY"))?.selections).toEqual(["tray-line"]);
 });

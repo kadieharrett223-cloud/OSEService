@@ -74,7 +74,7 @@ it.skipIf(!process.env.OCC_RECONCILIATION_SNAPSHOT)('renders every stored order 
    if(row.status==='Ready'&&(row.source==='Unassigned'||row.eta==='No source available'))issue('READY_WITHOUT_SOURCE');
    if(row.selectionLineId&&row.selectionLineId!==row.lineId)issue('FULFILLMENT_SELECTION_WRONG_LINE');
    if(row.needed>0&&row.status==='Shipped')issue('OPEN_ITEM_MARKED_SHIPPED');
-   if(row.selectionLineId&&row.source.includes('Needs mapping'))issue('UNMAPPED_ITEM_SELECTS_PHYSICAL_LINE');
+   if(row.selectionLineId&&/Needs mapping|Needs fixing/.test(row.source))issue('UNMAPPED_ITEM_SELECTS_PHYSICAL_LINE');
   }
   for(const id of new Set(itemRows.map(r=>r.lineId))){
    const rows=itemRows.filter(r=>r.lineId===id&&r.needed>0);const coverage=model.coverageByLineId.get(id);

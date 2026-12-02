@@ -45,11 +45,12 @@ export function summarizeQboInvoiceIntake(decisions: QboForwardIntakeDecision[])
 }
 
 export function selectAutomaticForwardIntakeCandidates(preview: QboForwardIntakePreviewInvoice[]) {
-  // A discount, delivery, or newly introduced unmapped line must not strand
-  // the other clean physical items on the same paid invoice. Import those
-  // safe, mapped obligations; the unmatched line remains visible for review.
+  // Create the visible order even when every item needs mapping. Source
+  // invoice lines remain visible on its detail page; only mapped, clean
+  // lines become fulfillable demand. Never invent a product for a warning.
   // Identity conflicts stay out of automatic creation entirely.
   return preview.filter((invoice) => invoice.decision === "AUTO_IMPORT"
+    || invoice.decision === "MAPPING_REVIEW"
     || (invoice.decision !== "MANUAL_DUPLICATE_REVIEW"
       && invoice.lines.some((line) => line.decision === "AUTO_IMPORT")));
 }

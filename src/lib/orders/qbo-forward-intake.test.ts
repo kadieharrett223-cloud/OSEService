@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { selectAutomaticForwardIntakeCandidates, selectForwardIntakeReviewCandidates, summarizeQboInvoiceIntake } from "./qbo-forward-intake-service";
 import { canApproveHistoricalQboIntakeLine, classifyQboForwardIntakeLine, isInventoryDemandQuickbooksLine } from "./qbo-forward-intake";
 import { isWithinAutomaticQboIntake, qboIntakePriorityDate } from "./qbo-intake-policy";
+import { classifyOrder } from "./order-visibility";
 
 const cleanMappedPhysicalLine = {
   isPaymentEligible: true,
@@ -81,14 +82,14 @@ describe("QBO forward intake classifier", () => {
     expect(canApproveHistoricalQboIntakeLine({ ...clean, hasMappedProduct: false })).toBe(false);
   });
 
-  it("selects every clean candidate for continuous intake without an invoice allowlist", () => {
+  it("selects clean and mapping-review orders without an invoice allowlist", () => {
     const candidates = selectAutomaticForwardIntakeCandidates([
       { qboInvoiceId: "clean", invoiceNumber: "127052", customerName: "ERP TEST - Kadie", firstPaymentAt: "2026-08-26T00:00:00.000Z", invoiceDate: "2026-08-26", decision: "AUTO_IMPORT", lines: [] },
       { qboInvoiceId: "mapping", invoiceNumber: "127083", customerName: "Chris Meehan", firstPaymentAt: "2026-08-24T00:00:00.000Z", invoiceDate: "2026-08-24", decision: "MAPPING_REVIEW", lines: [] },
       { qboInvoiceId: "service", invoiceNumber: "127014", customerName: "James Guthrie", firstPaymentAt: "2026-08-10T00:00:00.000Z", invoiceDate: "2026-08-10", decision: "NO_INVENTORY_DEMAND", lines: [] },
     ]);
 
-    expect(candidates.map((candidate) => candidate.invoiceNumber)).toEqual(["127052"]);
+    expect(candidates.map((candidate) => candidate.invoiceNumber)).toEqual(["127052", "127083"]);
   });
 
   it("imports safe mapped items while separately reviewing an unmapped sibling", () => {
@@ -103,6 +104,28 @@ describe("QBO forward intake classifier", () => {
     ]);
 
     expect(candidates.map((candidate) => candidate.invoiceNumber)).toEqual(["127152"]);
+  });
+
+  it("imports a visible order when its only item needs fixing, without making it fulfillable", () => {
+    const [candidate] = selectAutomaticForwardIntakeCandidates([{
+      qboInvoiceId: "unmapped-only", invoiceNumber: "100", customerName: "Ada",
+      firstPaymentAt: "2026-12-02", invoiceDate: "2026-12-02", decision: "MAPPING_REVIEW",
+      lines: [{ qboInvoiceLineId: "sales-line", sku: "Sales", quantity: 1, productId: null, decision: "MAPPING_REVIEW" }],
+    }]);
+    expect(candidate.lines[0]).toMatchObject({ productId: null, decision: "MAPPING_REVIEW", quantity: 1 });
+    expect(candidate.lines.filter(line => line.decision === "AUTO_IMPORT")).toEqual([]);
+    const classification = classifyOrder({ source_type: "QBO_INVOICE", review_status: "APPROVED", shipping_order_lines: [] });
+    expect(classification.isVisibleOperationalOrder).toBe(true);
+    expect(classification.isNewOrder).toBe(true);
+    expect(classification.operationalLines).toEqual([]);
+  });
+
+  it("does not create a second order when the invoice identity itself is ambiguous", () => {
+    expect(selectAutomaticForwardIntakeCandidates([{
+      qboInvoiceId: "duplicate", invoiceNumber: "100", customerName: "Ada",
+      firstPaymentAt: "2026-12-02", invoiceDate: "2026-12-02", decision: "MANUAL_DUPLICATE_REVIEW",
+      lines: [{ qboInvoiceLineId: "unmapped", sku: "Sales", quantity: 1, productId: null, decision: "MAPPING_REVIEW" }],
+    }])).toEqual([]);
   });
 
   it("does not suppress distinct QuickBooks identities that share a printed invoice number", () => {

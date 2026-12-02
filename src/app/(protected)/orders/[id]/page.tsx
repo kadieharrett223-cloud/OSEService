@@ -555,7 +555,7 @@ function itemStatusClass(label: string) {
   if (normalized.includes("CANCEL")) return "bg-[#fee2e2] text-[#b91c1c]";
   if (normalized.includes("READY") || normalized.includes("SHIP") || normalized === "PAID") return "bg-[#e7f7ed] text-[#1b7a43]";
   if (normalized.includes("WAIT") || normalized.includes("PENDING")) return "bg-[#fff7e6] text-[#b45309]";
-  if (normalized.includes("HOLD")) return "bg-[#fee2e2] text-[#b91c1c]";
+  if (normalized.includes("HOLD") || normalized === "NEEDS FIXING") return "bg-[#fee2e2] text-[#b91c1c]";
   return "bg-[#eef2f7] text-[#334155]";
 }
 
@@ -1256,9 +1256,9 @@ export default async function OrderDetailPage({
     const productId = item.productId;
     if (!productId) {
       return {
-        comingFrom: "⚠ Needs mapping",
-        availability: "—",
-        fulfillment: "Waiting",
+        comingFrom: "⚠ Needs fixing",
+        availability: "Product mapping missing",
+        fulfillment: "Needs fixing",
         action: "Map SKU",
         coverage: null,
       };
@@ -1353,7 +1353,7 @@ export default async function OrderDetailPage({
       : completedStatus !== null
       ? completedStatus
       : requiresMappingReview && !item.productId && !item.shippingLine?.product_id
-        ? "Pending Review"
+        ? "Needs fixing"
       : fulfilled > 0
         ? "Partially Shipped"
         : fulfillmentSource === "DROPSHIP"

@@ -4,6 +4,7 @@ import type { Json } from "@/lib/supabase/types";
 import { runEnabledQboForwardIntake } from "@/lib/orders/qbo-forward-intake-service";
 import { buildSafeQboProductIdByAlias, resolveKnownQboProductId } from "@/lib/orders/quickbooks-refresh";
 import { recalculateProductQueues } from "@/lib/product-queue";
+import { invoiceNumberQuery, normalizeInvoiceLookup } from "./invoice-lookup";
 
 type QboEnvironment = "sandbox" | "production";
 
@@ -707,13 +708,15 @@ async function syncQuickbooksSnapshots(
   connection: Awaited<ReturnType<typeof loadConnectionForSync>>,
   accessToken: string,
   qboInvoiceId?: string,
+  invoiceNumber?: string,
 ) {
   const supabase = getSupabaseAdmin();
   const apiBase = getQuickbooksApiBase(connection.environment);
   const pageSize = 200;
   const maxPages = 50;
   const invoices: Array<Record<string, unknown>> = [];
-  const cursor = qboInvoiceId ? null : connection.invoice_sync_cursor_at;
+  const targeted = Boolean(qboInvoiceId || invoiceNumber);
+  const cursor = targeted ? null : connection.invoice_sync_cursor_at;
 
   for (let page = 0; page < maxPages; page += 1) {
     const startPosition = page * pageSize + 1;
@@ -722,7 +725,9 @@ async function syncQuickbooksSnapshots(
       : cursor
         ? ` where Metadata.LastUpdatedTime > '${cursor}'`
         : "";
-    const qboQuery = qboInvoiceId
+    const qboQuery = invoiceNumber
+      ? invoiceNumberQuery(invoiceNumber, startPosition, pageSize)
+      : qboInvoiceId
       ? `select * from Invoice${cursorFilter} startposition ${startPosition} maxresults ${pageSize}`
       : `select * from Invoice${cursorFilter} order by Metadata.LastUpdatedTime startposition ${startPosition} maxresults ${pageSize}`;
 
@@ -740,6 +745,9 @@ async function syncQuickbooksSnapshots(
     if (batch.length < pageSize) {
       break;
     }
+    if (targeted && page === maxPages - 1) {
+      throw new Error("QuickBooks invoice lookup was incomplete. Try again before adding an order.");
+    }
   }
 
   const customerMap = new Map<string, {
@@ -753,7 +761,7 @@ async function syncQuickbooksSnapshots(
 
   const customers: Array<Record<string, unknown>> = [];
 
-  if (!cursor && !qboInvoiceId) {
+  if (!cursor && !targeted) {
     for (let page = 0; page < maxPages; page += 1) {
       const startPosition = page * pageSize + 1;
       const payload = await fetchQuickbooksQuery({
@@ -799,7 +807,7 @@ async function syncQuickbooksSnapshots(
   }
 
   const knownCustomerIds = new Set<string>();
-  if (cursor || qboInvoiceId) {
+  if (cursor || targeted) {
     const invoiceCustomerIds = [...new Set(invoices
       .map((invoice) => (invoice.CustomerRef as Record<string, unknown> | undefined)?.value)
       .filter((customerId): customerId is string => typeof customerId === "string" && customerId.length > 0))];
@@ -1428,6 +1436,17 @@ export async function syncQuickbooksInvoice(qboInvoiceId: string) {
   }
 
   return result;
+}
+
+/** Refresh all exact-number matches, including duplicate DocNumbers, before manual selection.
+ * This only refreshes OCC snapshots; it does not import demand, advance the full-sync
+ * cursor, or modify QuickBooks invoices, payments, stock, allocations or shipments.
+ */
+export async function syncQuickbooksInvoicesByNumber(value: string) {
+  const number = normalizeInvoiceLookup(value);
+  const connection = await loadConnectionForSync();
+  const accessToken = await ensureAccessToken(connection);
+  return syncQuickbooksSnapshots(connection, accessToken, undefined, number);
 }
 
 export function describeQuickbooksConfig() {

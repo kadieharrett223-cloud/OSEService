@@ -3,8 +3,10 @@ import { createOrderFromQuickbooksInvoiceAction } from "../actions";
 import { requireUser } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { OrderSubmitButton } from "./order-submit-button";
+import { findQuickbooksInvoiceAction } from "./actions";
+import { savedInvoiceNumberPattern } from "@/lib/quickbooks/invoice-lookup";
 
-type SearchParams = { invoice?: string; error?: string };
+type SearchParams = { invoice?: string; error?: string; checked?: string };
 
 export default async function NewOrderPage({
   searchParams,
@@ -28,13 +30,19 @@ export default async function NewOrderPage({
   }> = [];
 
   if (invoiceSearch) {
-    const { data } = await supabase
-      .from("qbo_invoices")
-      .select("id, invoice_number, customer_id, payment_status, invoice_date, total_amount")
-      .ilike("invoice_number", `%${invoiceSearch}%`)
-      .order("invoice_date", { ascending: false })
-      .limit(25);
-    const rows = data ?? [];
+    const rows: Array<Omit<(typeof invoices)[number], "customerName" | "existingOrderId">> = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase
+        .from("qbo_invoices")
+        .select("id, invoice_number, customer_id, payment_status, invoice_date, total_amount")
+        .ilike("invoice_number", savedInvoiceNumberPattern(invoiceSearch))
+        .order("invoice_date", { ascending: false })
+        .order("id")
+        .range(from, from + 999);
+      if (error) throw new Error(`Could not load invoice matches: ${error.message}`);
+      rows.push(...(data ?? []));
+      if ((data ?? []).length < 1000) break;
+    }
     const customerIds = rows.map((row) => row.customer_id).filter(Boolean) as string[];
     const orderInvoiceIds = rows.map((row) => row.id);
     const [{ data: customers }, { data: existingOrders }] = await Promise.all([
@@ -66,16 +74,16 @@ export default async function NewOrderPage({
       {params.error ? <p className="rounded-lg border border-[#f1bdc0] bg-[#fff4f5] p-3 text-sm text-[#8f030d]">{params.error}</p> : null}
 
       <section className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-sm">
-        <form method="GET" className="flex flex-wrap items-end gap-3">
+        <form action={findQuickbooksInvoiceAction} className="flex flex-wrap items-end gap-3">
           <div className="min-w-[280px] flex-1">
             <label htmlFor="invoice" className="label">QuickBooks invoice number</label>
             <input id="invoice" name="invoice" defaultValue={invoiceSearch} className="input mt-2" placeholder="Type invoice number" autoFocus />
           </div>
-          <button type="submit" className="btn-primary">Find Invoice</button>
+          <OrderSubmitButton label="Find Invoice" pendingLabel="Checking QuickBooks…" />
         </form>
       </section>
 
-      {invoiceSearch && invoices.length === 0 ? <p className="rounded-lg border border-dashed border-[#d1d5db] bg-[#f9fafb] p-6 text-sm text-[#64748b]">No QuickBooks invoices matched that number.</p> : null}
+      {invoiceSearch && invoices.length === 0 && !params.error ? <p className="rounded-lg border border-dashed border-[#d1d5db] bg-[#f9fafb] p-6 text-sm text-[#64748b]">{params.checked === "live" ? "No QuickBooks invoices matched that exact number." : "This invoice is not in OCC’s saved list. Select Find Invoice to check QuickBooks now."}</p> : null}
 
       {invoices.length > 0 ? (
         <section className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-sm">

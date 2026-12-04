@@ -149,10 +149,10 @@ export default async function ContainersPage({
       <div className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-sm">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-xl font-semibold text-[#111827]">Active Containers</h2>
-          <p className="text-sm text-[#6b7280]">Incoming quantities remain visible before the container is received, and received containers stay available for review.</p>
+          <p className="text-sm text-[#6b7280]">Incoming containers only. Received containers are listed below.</p>
         </div>
 
-        {containers && containers.length > 0 ? (
+        {incomingContainers.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-[#e5e7eb] text-sm">
               <thead className="bg-[#f9fafb] text-left text-[#6b7280]">
@@ -167,7 +167,7 @@ export default async function ContainersPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e5e7eb] bg-white">
-                {[...containers].sort((a, b) => containerArrivalSortKey(a).localeCompare(containerArrivalSortKey(b))).map((container) => {
+                {[...incomingContainers].sort((a, b) => containerArrivalSortKey(a).localeCompare(containerArrivalSortKey(b))).map((container) => {
                   const typedContainer = container as {
                     id: string;
                     container_number: string;
@@ -246,7 +246,7 @@ export default async function ContainersPage({
 
         {receivedContainers.length > 0 ? (
           <div className="mt-4 space-y-3">
-            {receivedContainers.slice(0, 6).map((container) => {
+            {receivedContainers.map((container) => {
               const typedContainer = container as {
                 id: string;
                 container_number: string;
@@ -268,6 +268,7 @@ export default async function ContainersPage({
                       <p>Entered {formatDate(typedContainer.entered_date)}</p>
                       <p className="mt-1">ETA {eta.label}</p>
                     </div>
+                    <Link href={`/containers/${typedContainer.id}`} className="btn-secondary">Open / View Details</Link>
                   </div>
                 </div>
               );

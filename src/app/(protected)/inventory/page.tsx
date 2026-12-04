@@ -152,7 +152,7 @@ export default async function InventoryPage({
                 <th className="sticky top-[61px] z-30 bg-white px-2 py-2.5">Sold</th>
                 <th className="sticky top-[61px] z-30 bg-white px-2 py-2.5">Available Now</th>
                 <th className="sticky top-[61px] z-30 bg-white px-2 py-2.5">Incoming</th>
-                <th className="sticky top-[61px] z-30 bg-white px-2 py-2.5">Next Arrival</th>
+                <th className="sticky top-[61px] z-30 bg-white px-2 py-2.5">Next Available ETA</th>
                 <th className="sticky top-[61px] z-30 bg-white px-2 py-2.5">Customer List</th>
               </tr>
             </thead>

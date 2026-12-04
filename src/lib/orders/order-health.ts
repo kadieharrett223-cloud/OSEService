@@ -38,6 +38,7 @@ export type HealthLine = {
 };
 
 export type HealthShipment = {
+  id?: string;
   lines?: Array<{ shipping_order_line_id: string; quantity: number | null }>;
 };
 
@@ -45,6 +46,7 @@ export type HealthFulfillmentEvidence = {
   shipping_order_line_id: string;
   fulfilled_qty: number | null;
   fulfillment_type?: string | null;
+  source_event_key?: string | null;
 };
 
 export type OrderHealthInput = {
@@ -70,13 +72,32 @@ export function shouldSurfaceOrderHealthIssue(issue: OrderHealthIssue, hasCurren
 export function evaluateOrderHealth(input: OrderHealthInput): OrderHealthIssue[] {
   const issues: OrderHealthIssue[] = [];
   const shipmentQtyByLine = new Map<string, number>();
+  const shipmentQtyByEvent = new Map<string, number>();
   for (const shipment of input.shipments ?? []) {
-    for (const line of shipment.lines ?? []) shipmentQtyByLine.set(line.shipping_order_line_id, (shipmentQtyByLine.get(line.shipping_order_line_id) ?? 0) + Number(line.quantity ?? 0));
+    for (const line of shipment.lines ?? []) {
+      const quantity = Number(line.quantity ?? 0);
+      shipmentQtyByLine.set(line.shipping_order_line_id, (shipmentQtyByLine.get(line.shipping_order_line_id) ?? 0) + quantity);
+      if (shipment.id) {
+        const key = `ORDER_SHIPMENT:${shipment.id}:${line.shipping_order_line_id}`;
+        shipmentQtyByEvent.set(key, (shipmentQtyByEvent.get(key) ?? 0) + quantity);
+      }
+    }
   }
   const fulfillmentEvidenceQtyByLine = new Map(shipmentQtyByLine);
+  const matchedShipmentEvents = new Set<string>();
   for (const fulfillment of input.fulfillments ?? []) {
     const type = upper(fulfillment.fulfillment_type);
     if (!["PICKUP", "DROPSHIP", "OTHER"].includes(type)) continue;
+    const event = fulfillment.source_event_key;
+    // A selected shipment also writes an external-source fulfillment row.
+    // Count that same event once, without hiding independent deliveries,
+    // duplicate records, or conflicting quantities.
+    if (event && !matchedShipmentEvents.has(event)
+      && shipmentQtyByEvent.get(event) === Number(fulfillment.fulfilled_qty ?? 0)
+      && event.endsWith(`:${fulfillment.shipping_order_line_id}`)) {
+      matchedShipmentEvents.add(event);
+      continue;
+    }
     fulfillmentEvidenceQtyByLine.set(fulfillment.shipping_order_line_id, (fulfillmentEvidenceQtyByLine.get(fulfillment.shipping_order_line_id) ?? 0) + Number(fulfillment.fulfilled_qty ?? 0));
   }
 

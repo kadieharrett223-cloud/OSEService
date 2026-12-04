@@ -63,4 +63,45 @@ describe("order health diagnostics", () => {
 
     expect(issues.some((issue) => issue.code === "FULFILLMENT_TOTAL_MISMATCH")).toBe(false);
   });
+
+  it.each(["OTHER", "DROPSHIP", "PICKUP"])("counts a shipment-linked %s fulfillment once", (type) => {
+    const issues = evaluateOrderHealth({
+      lines: [line({ fulfilled_qty: 1, fulfillment_status: "FULFILLED", queue_position_count: null })],
+      shipments: [{ id: "shipment-1", lines: [{ shipping_order_line_id: "line-1", quantity: 1 }] }],
+      fulfillments: [{ shipping_order_line_id: "line-1", fulfilled_qty: 1, fulfillment_type: type, source_event_key: "ORDER_SHIPMENT:shipment-1:line-1" }],
+    });
+    expect(issues).toEqual([]);
+  });
+
+  it("retains independent external deliveries alongside a warehouse shipment", () => {
+    const issues = evaluateOrderHealth({
+      lines: [line({ ordered_qty: 2, approved_qty: 2, fulfilled_qty: 2, fulfillment_status: "FULFILLED", queue_position_count: null })],
+      shipments: [{ id: "shipment-1", lines: [{ shipping_order_line_id: "line-1", quantity: 1 }] }],
+      fulfillments: [{ shipping_order_line_id: "line-1", fulfilled_qty: 1, fulfillment_type: "OTHER", source_event_key: "OTHER_DELIVERY:delivery-2" }],
+    });
+    expect(issues).toEqual([]);
+  });
+
+  it.each([
+    { event: "ORDER_SHIPMENT:missing-shipment:line-1", quantity: 1 },
+    { event: "ORDER_SHIPMENT:shipment-1:other-line", quantity: 1 },
+    { event: "ORDER_SHIPMENT:shipment-1:line-1", quantity: 2 },
+  ])("preserves conflicting external evidence for review: $event / $quantity", ({ event, quantity }) => {
+    const issues = evaluateOrderHealth({
+      lines: [line({ fulfilled_qty: 1, fulfillment_status: "FULFILLED", queue_position_count: null })],
+      shipments: [{ id: "shipment-1", lines: [{ shipping_order_line_id: "line-1", quantity: 1 }] }],
+      fulfillments: [{ shipping_order_line_id: "line-1", fulfilled_qty: quantity, fulfillment_type: "OTHER", source_event_key: event }],
+    });
+    expect(issues.some((issue) => issue.code === "FULFILLMENT_TOTAL_MISMATCH")).toBe(true);
+  });
+
+  it("does not hide duplicate external fulfillment records for the same shipment", () => {
+    const record = { shipping_order_line_id: "line-1", fulfilled_qty: 1, fulfillment_type: "OTHER", source_event_key: "ORDER_SHIPMENT:shipment-1:line-1" };
+    const issues = evaluateOrderHealth({
+      lines: [line({ fulfilled_qty: 1, fulfillment_status: "FULFILLED", queue_position_count: null })],
+      shipments: [{ id: "shipment-1", lines: [{ shipping_order_line_id: "line-1", quantity: 1 }] }],
+      fulfillments: [record, { ...record }],
+    });
+    expect(issues.some((issue) => issue.code === "FULFILLMENT_TOTAL_MISMATCH")).toBe(true);
+  });
 });

@@ -171,6 +171,7 @@ type FulfillmentEntry = {
   tracking_number: string | null;
   reason: string | null;
   fulfillment_type?: "SHIPMENT" | "PICKUP" | null;
+  source_event_key?: string | null;
 };
 
 type ShipmentEntry = {
@@ -765,13 +766,13 @@ export default async function OrderDetailPage({
     ]),
     loadOrderTableColumnSet("order_attachments", ["id", "document_type", "note", "is_restricted"]),
     loadOrderTableColumnSet("order_shipments", ["id", "created_by", "created_at", "idempotency_key"]),
-    loadOrderTableColumnSet("fulfillments", ["fulfillment_type"]),
+    loadOrderTableColumnSet("fulfillments", ["fulfillment_type", "source_event_key"]),
   ]);
   const hasOrderShipmentsTables = shipmentColumns.has("id");
   const hasOrderAttachmentsTable = attachmentColumns.has("id");
   const shippingOrderSelect = buildShippingOrderSelect(shippingOrderColumnSet, shippingOrderLineColumnSet);
   const attachmentSelect = ["id", "file_name", "file_path", "file_size", "mime_type", "created_at", ...["document_type", "note", "is_restricted", "shipment_id"].filter((column) => attachmentColumns.has(column))].join(", ");
-  const fulfillmentSelect = ["id", "shipping_order_line_id", "fulfilled_qty", "fulfilled_at", "shipment_number", "carrier", "tracking_number", "reason", ...(fulfillmentColumns.has("fulfillment_type") ? ["fulfillment_type"] : [])].join(", ");
+  const fulfillmentSelect = ["id", "shipping_order_line_id", "fulfilled_qty", "fulfilled_at", "shipment_number", "carrier", "tracking_number", "reason", ...["fulfillment_type", "source_event_key"].filter((column) => fulfillmentColumns.has(column))].join(", ");
   const shipmentSelect = `id, shipping_order_id, shipment_number, shipped_at, carrier, tracking_number, notes, ${shipmentColumns.has("idempotency_key") ? "idempotency_key," : ""} ${shipmentColumns.has("created_by") ? "created_by," : ""} ${shipmentColumns.has("created_at") ? "created_at," : ""} creator:access_users(full_name), lines:order_shipment_lines(quantity, shipping_order_line_id, shipping_order_lines(products(sku, canonical_name)))`;
 
   const [{ data: order }, { data: activityRows }, attachmentResult, { data: containerRows }, { data: shipmentRows }] = await Promise.all([
@@ -1007,8 +1008,8 @@ export default async function OrderDetailPage({
   const logicalShipmentLog = groupLogicalShipments(shipmentLog);
   let orderHealthIssues = evaluateOrderHealth({
     lines: orderLines,
-    shipments: shipmentLog.map((shipment) => ({ lines: (shipment.lines ?? []).map((line) => ({ shipping_order_line_id: line.shipping_order_line_id, quantity: line.quantity })) })),
-    fulfillments: fulfillments.map((fulfillment) => ({ shipping_order_line_id: fulfillment.shipping_order_line_id, fulfilled_qty: fulfillment.fulfilled_qty, fulfillment_type: fulfillment.fulfillment_type })),
+    shipments: shipmentLog.map((shipment) => ({ id: shipment.id, lines: (shipment.lines ?? []).map((line) => ({ shipping_order_line_id: line.shipping_order_line_id, quantity: line.quantity })) })),
+    fulfillments: fulfillments.map((fulfillment) => ({ shipping_order_line_id: fulfillment.shipping_order_line_id, fulfilled_qty: fulfillment.fulfilled_qty, fulfillment_type: fulfillment.fulfillment_type, source_event_key: fulfillment.source_event_key })),
     qboVoided: String(quickbooksSnapshot?.raw_payload && typeof quickbooksSnapshot.raw_payload === "object" ? (quickbooksSnapshot.raw_payload as { PrivateNote?: unknown }).PrivateNote : "").trim().toUpperCase() === "VOIDED",
   });
   const editableShipmentLinesByShipment = new Map<string, Array<{ id: string; sku: string; productName: string | null; currentQty: number; maxQty: number }>>();

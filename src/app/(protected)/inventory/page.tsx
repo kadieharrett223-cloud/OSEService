@@ -174,6 +174,7 @@ export default async function InventoryPage({
                       <tr key={row.productId} className="border-b border-[#f1f5f9] align-top">
                     <td className="px-2 py-3">
                       <div className="line-clamp-2 max-w-[260px] break-words font-semibold leading-5 text-[#111827]" title={row.productName}>{row.productName}</div>
+                      {row.productDescription ? <div className="mt-1 line-clamp-2 max-w-[260px] break-words text-xs leading-4 text-[#64748b]" title={row.productDescription}>{row.productDescription}</div> : null}
                       {(() => {
                         const packageText = formatPackageSummary(row.packageDimensions);
                         return packageText ? <div className="mt-1 text-xs font-medium text-[#64748b]">{packageText}</div> : (

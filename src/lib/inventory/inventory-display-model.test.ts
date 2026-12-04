@@ -6,6 +6,30 @@ vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdmin: vi.fn() }));
 import { projectInventoryDisplayModel } from "./inventory-display-model";
 import { dashboardAvailabilitySummary } from "./dashboard-stock";
 
+it("shows an existing accessory description while keeping its stock distinct from the lift", () => {
+  const queue = { canonicalLines: [], qboInvoiceLines: [], queue: [], queueByLineId: new Map() } as unknown as Parameters<typeof projectInventoryDisplayModel>[2];
+  const base = {
+    products: [
+      { id: "platform", sku: "000162", canonical_name: "AP-4PXL-10", description: "aluminum platform for 4pxl-10" },
+      { id: "lift", sku: "4PXL-10", canonical_name: "4PXL-10 lift", description: "4PXL-10 lift" },
+    ],
+    aliases: [], oldErpProducts: [], displayGroupData: [], containerLines: [],
+    transactions: [
+      { product_id: "platform", bucket: "ON_FLOOR", delta: 9, source_type: "RECOUNT" },
+      { product_id: "lift", bucket: "ON_FLOOR", delta: 6, source_type: "RECOUNT" },
+    ],
+  };
+  const before = JSON.stringify(base);
+  const model = projectInventoryDisplayModel(base, {}, queue);
+  expect(model.displayRows).toHaveLength(2);
+  expect(model.displayRows.find(row => row.productId === "platform")).toMatchObject({
+    productName: "AP-4PXL-10", productDescription: "aluminum platform for 4pxl-10",
+    onFloor: 9, availableNow: 9, openDemand: 0, incoming: 0,
+  });
+  expect(model.displayRows.find(row => row.productId === "lift")).toMatchObject({ productDescription: null, onFloor: 6, availableNow: 6 });
+  expect(JSON.stringify(base)).toBe(before);
+});
+
 it("finds the same tire changer by alternate aliases and hyphen placement without changing stock", () => {
   const queue = { canonicalLines: [], qboInvoiceLines: [], queue: [], queueByLineId: new Map() } as unknown as Parameters<typeof projectInventoryDisplayModel>[2];
   const base = { products: [{ id: "tire", sku: "000047", canonical_name: "FB-T-999E Tire Changer" }],

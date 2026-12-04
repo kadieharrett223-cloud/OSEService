@@ -28,6 +28,7 @@ type ProductRow = {
   sku: string | null;
   status?: string | null;
   canonical_name: string | null;
+  description?: string | null;
   source_record_id?: string | null;
   inventory_group?: string | null;
   inventory_sort_order?: number | null;
@@ -133,6 +134,7 @@ type InventoryViewRow = {
   productIds: string[];
   sku: string;
   productName: string;
+  productDescription: string | null;
   storedName: string;
   manufacturer: string | null;
   group: string;
@@ -252,8 +254,8 @@ type InventoryBaseDataset = {
 const getCachedInventoryBaseDataset = unstable_cache(async (): Promise<InventoryBaseDataset> => {
   const supabase = getSupabaseAdmin();
   const [productData, aliases, transactions, containerLines, displayGroupData, oldErpProducts] = await Promise.all([
-    fetchQueuePages((from, to) => supabase.from("products").select("id, sku, status, canonical_name, source_record_id, inventory_group, inventory_sort_order").order("id").range(from, to), 1, 1000)
-      .catch(() => fetchQueuePages((from, to) => supabase.from("products").select("id, sku, status, canonical_name, source_record_id").order("id").range(from, to), 1, 1000)),
+    fetchQueuePages((from, to) => supabase.from("products").select("id, sku, status, canonical_name, description, source_record_id, inventory_group, inventory_sort_order").order("id").range(from, to), 1, 1000)
+      .catch(() => fetchQueuePages((from, to) => supabase.from("products").select("id, sku, status, canonical_name, description, source_record_id").order("id").range(from, to), 1, 1000)),
     fetchQueuePages((from, to) => supabase.from("product_aliases").select("product_id, alias").order("id").range(from, to), 1, 1000),
     loadInventoryStockHistory(supabase),
     fetchQueuePages((from, to) => supabase.from("container_lines").select("product_id, on_order_qty, received_qty, container_id, containers (container_number, lifecycle_status, eta_confirmed_date, eta_estimated_date, port_date, entered_date)").order("id").range(from, to), 3),
@@ -262,7 +264,7 @@ const getCachedInventoryBaseDataset = unstable_cache(async (): Promise<Inventory
   ]);
   const products = (productData as unknown as ProductRow[]).sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
   return { products, aliases, transactions, containerLines, displayGroupData, oldErpProducts } as unknown as InventoryBaseDataset;
-}, ["inventory-base-read-model-open-inactive-demand-v6"], { revalidate: 300, tags: [INVENTORY_READ_MODEL_CACHE_TAG] });
+}, ["inventory-base-read-model-product-descriptions-v7"], { revalidate: 300, tags: [INVENTORY_READ_MODEL_CACHE_TAG] });
 
 function getAssignmentLabel(line: QueueLine) {
   const allocations = line.inventory_allocations ?? [];
@@ -625,6 +627,7 @@ export function projectInventoryDisplayModel(
       productIds: [],
       sku: displaySku,
       productName: preferredDemandSku ?? title ?? "Unnamed Product",
+      productDescription: null,
       storedName: product.canonical_name ?? "",
       manufacturer,
       group: UNSORTED_GROUP,
@@ -643,6 +646,15 @@ export function projectInventoryDisplayModel(
       incomingContainers: [],
       customerQueue: [],
     };
+
+    // Legacy accessories often use only a model code as their name. Retain the
+    // existing description so staff can distinguish the part from the lift.
+    const description = splitProductTitle(product.description).title;
+    const normalizedDescription = description.toLowerCase().replace(/\s+/g, " ").trim();
+    const normalizedName = group.productName.toLowerCase().replace(/\s+/g, " ").trim();
+    if (!group.productDescription && normalizedDescription && !normalizedName.includes(normalizedDescription)) {
+      group.productDescription = description;
+    }
 
     if (stockOwnerProductIds.has(product.id)) {
       group.stockProductIds.push(product.id);

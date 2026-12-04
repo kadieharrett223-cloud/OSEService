@@ -1,4 +1,4 @@
-/** Only saved warehouse arrival dates may become customer-facing ETA promises. */
+/** Use the saved planning ETA; an actual warehouse arrival is recorded separately. */
 export function savedContainerArrival(container: { eta_confirmed_date: string | null; eta_estimated_date: string | null }) {
   for (const [value, isEstimate] of [[container.eta_confirmed_date, false], [container.eta_estimated_date, true]] as const) {
     if (value && !Number.isNaN(new Date(value).getTime())) return { date: value, isEstimate };

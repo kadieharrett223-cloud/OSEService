@@ -57,3 +57,28 @@ it("validates the unified ETA before writing", async () => {
   expect((await POST(request({ eta_date: "2026-02-30" }))).status).toBe(400);
   expect(state.writes).toEqual([]);
 });
+
+it("stores warehouse unloading independently without overwriting historical port arrival", async () => {
+  const body = new FormData();
+  body.set("container_id", id);
+  body.set("eta_date", "2026-12-20");
+  body.set("warehouse_arrival_date", "2026-12-27");
+  const result = await POST(new Request("https://ose-service.vercel.app/api/containers/arrival-dates", {
+    method: "POST", headers: { origin: "https://ose-service.vercel.app" }, body,
+  }));
+  expect(result.status).toBe(200);
+  expect(state.writes[0]).toEqual({ table: "containers", values: {
+    eta_confirmed_date: null, eta_estimated_date: "2026-12-20", warehouse_arrival_date: "2026-12-27",
+  } });
+});
+
+it("rejects invalid warehouse arrival without saving any dates", async () => {
+  expect((await POST(request({ warehouse_arrival_date: "2026-02-30" }))).status).toBe(400);
+  expect(state.writes).toEqual([]);
+});
+
+it("preserves warehouse arrival when an already-open legacy form is submitted", async () => {
+  await POST(request());
+  expect(state.writes[0]).toMatchObject({ values: { port_date: "2026-12-23" } });
+  expect((state.writes[0] as { values: object }).values).not.toHaveProperty("warehouse_arrival_date");
+});

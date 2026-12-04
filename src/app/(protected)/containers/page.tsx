@@ -46,6 +46,7 @@ export default async function ContainersPage({
         tracking_number,
         eta_confirmed_date,
         eta_estimated_date,
+        warehouse_arrival_date,
         remaining_balance,
         notes,
         container_lines (
@@ -161,7 +162,7 @@ export default async function ContainersPage({
                   <th className="px-3 py-3 font-semibold">Supplier</th>
                   <th className="px-3 py-3 font-semibold">Status</th>
                   <th className="px-3 py-3 font-semibold">Order / Entered</th>
-                  <th className="px-3 py-3 font-semibold">Tracking / ETA</th>
+                  <th className="px-3 py-3 font-semibold">Tracking / Port ETA</th>
                   <th className="px-3 py-3 font-semibold">Products / Units</th>
                   <th className="px-3 py-3 font-semibold">Action</th>
                 </tr>
@@ -255,6 +256,7 @@ export default async function ContainersPage({
                 entered_date: string | null;
                 eta_confirmed_date: string | null;
                 eta_estimated_date: string | null;
+                warehouse_arrival_date: string | null;
               };
               const eta = getEtaDisplay(typedContainer);
               return (
@@ -266,7 +268,8 @@ export default async function ContainersPage({
                     </div>
                     <div className="text-sm text-[#374151]">
                       <p>Entered {formatDate(typedContainer.entered_date)}</p>
-                      <p className="mt-1">ETA {eta.label}</p>
+                      <p className="mt-1">Port ETA {eta.label}</p>
+                      <p className="mt-1">Warehouse Arrival {formatDate(typedContainer.warehouse_arrival_date)}</p>
                     </div>
                     <Link href={`/containers/${typedContainer.id}`} className="btn-secondary">Open / View Details</Link>
                   </div>

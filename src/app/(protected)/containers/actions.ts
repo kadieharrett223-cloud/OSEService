@@ -68,6 +68,7 @@ export async function createContainerAction(formData: FormData) {
       lifecycle_status: lifecycleStatus,
       tracking_number: trackingNumber,
       port_date: emptyToNull(formData.get("port_date")),
+      warehouse_arrival_date: emptyToNull(formData.get("warehouse_arrival_date")),
       eta_estimated_date: etaEstimatedDate,
       eta_confirmed_date: etaConfirmedDate,
       notes,
@@ -508,10 +509,11 @@ export async function updateContainerArrivalDatesAction(formData: FormData) {
   }
 
   const portDate = emptyToNull(formData.get("port_date"));
+  const warehouseDate = emptyToNull(formData.get("warehouse_arrival_date"));
   const etaConfirmedDate = formData.has("eta_date") ? null : emptyToNull(formData.get("eta_confirmed_date"));
   const etaEstimatedDate = emptyToNull(formData.get(formData.has("eta_date") ? "eta_date" : "eta_estimated_date"));
 
-  for (const value of [portDate, etaConfirmedDate, etaEstimatedDate]) {
+  for (const value of [portDate, warehouseDate, etaConfirmedDate, etaEstimatedDate]) {
     if (value && Number.isNaN(new Date(value).getTime())) {
       redirect(`/containers/${containerId}?error=${encodeURIComponent("Enter a valid date.")}`);
     }
@@ -520,7 +522,8 @@ export async function updateContainerArrivalDatesAction(formData: FormData) {
   const { error } = await supabase
     .from("containers")
     .update({
-      port_date: portDate,
+      ...(formData.has("port_date") ? { port_date: portDate } : {}),
+      ...(formData.has("warehouse_arrival_date") ? { warehouse_arrival_date: warehouseDate } : {}),
       eta_confirmed_date: etaConfirmedDate,
       eta_estimated_date: etaEstimatedDate,
     })

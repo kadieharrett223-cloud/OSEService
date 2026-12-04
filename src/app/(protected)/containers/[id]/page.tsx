@@ -27,6 +27,7 @@ type ContainerDetailRow = {
   eta_confirmed_date: string | null;
   eta_estimated_date: string | null;
   port_date: string | null;
+  warehouse_arrival_date: string | null;
   notes: string | null;
   rush_status: string | null;
   china_port_handoff_eta_date: string | null;
@@ -94,6 +95,7 @@ export default async function ContainerDetailPage({
         eta_confirmed_date,
         eta_estimated_date,
         port_date,
+        warehouse_arrival_date,
         notes,
         rush_status,
         china_port_handoff_eta_date,
@@ -415,12 +417,12 @@ export default async function ContainerDetailPage({
                 <dd>{container.tracking_number ?? "—"}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="font-medium text-[#6b7280]">ETA Date</dt>
+                <dt className="font-medium text-[#6b7280]">ETA Port Date</dt>
                 <dd>{container.eta_confirmed_date ? formatDate(container.eta_confirmed_date) : container.eta_estimated_date ? formatDate(container.eta_estimated_date) : "Pending"}</dd>
               </div>
             </dl>
 
-            <ArrivalDatesForm containerId={container.id} portDate={toDateInputValue(container.port_date)} confirmedDate={toDateInputValue(container.eta_confirmed_date)} estimatedDate={toDateInputValue(container.eta_estimated_date)} />
+            <ArrivalDatesForm containerId={container.id} warehouseDate={toDateInputValue(container.warehouse_arrival_date)} confirmedDate={toDateInputValue(container.eta_confirmed_date)} estimatedDate={toDateInputValue(container.eta_estimated_date)} />
           </div>
 
           <div className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-sm">

@@ -79,6 +79,18 @@ describe("container save retries", () => {
     expect(state.headerInsert).toHaveBeenCalledWith(expect.objectContaining({ eta_confirmed_date: null, eta_estimated_date: "2026-12-30", port_date: "2026-12-20" }));
   });
 
+  it("keeps confirmed warehouse arrival separate from the port ETA without receiving stock", async () => {
+    state.insertResult = { data: { id: "new-267" }, error: null };
+    const data = form(); data.set("eta_date", "2026-12-20"); data.set("warehouse_arrival_date", "2026-12-27");
+    await expect(createContainerAction(data)).rejects.toThrow("REDIRECT:/containers/new-267?success=Container+added");
+    expect(state.headerInsert).toHaveBeenCalledWith(expect.objectContaining({
+      eta_estimated_date: "2026-12-20", warehouse_arrival_date: "2026-12-27", port_date: null,
+    }));
+    expect(state.manifestInsert).toHaveBeenCalledExactlyOnceWith([
+      { container_id: "new-267", product_id: "lift", ordered_qty: 10, on_order_qty: 10, received_qty: 0 },
+    ]);
+  });
+
   it("rejects invalid quantities before creating a container", async () => {
     const invalid = form(); invalid.set("product_qty", "1.5");
     await expect(createContainerAction(invalid)).rejects.toThrow(/REDIRECT:\/containers\?error=/);

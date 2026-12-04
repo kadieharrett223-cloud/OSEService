@@ -788,6 +788,7 @@ export type Database = {
           eta_estimated_date: string | null;
           eta_confirmed_date: string | null;
           port_date: string | null;
+          warehouse_arrival_date: string | null;
           rush_status: string;
           china_port_handoff_eta_date: string | null;
           china_departure_estimated_date: string | null;
@@ -820,6 +821,7 @@ export type Database = {
           eta_estimated_date?: string | null;
           eta_confirmed_date?: string | null;
           port_date?: string | null;
+          warehouse_arrival_date?: string | null;
           rush_status?: string;
           china_port_handoff_eta_date?: string | null;
           china_departure_estimated_date?: string | null;
@@ -851,6 +853,7 @@ export type Database = {
           eta_estimated_date?: string | null;
           eta_confirmed_date?: string | null;
           port_date?: string | null;
+          warehouse_arrival_date?: string | null;
           rush_status?: string;
           china_port_handoff_eta_date?: string | null;
           china_departure_estimated_date?: string | null;

@@ -17,10 +17,12 @@ export async function POST(request: Request) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(containerId)) {
     return Response.json({ error: "Invalid container." }, { status: 400 });
   }
-  const dates = { port_date: null, eta_confirmed_date: null, eta_estimated_date: null } as { port_date: string | null; eta_confirmed_date: string | null; eta_estimated_date: string | null };
-  for (const key of ["port_date", "eta_confirmed_date", "eta_estimated_date"] as const) {
+  const dates: { port_date?: string | null; warehouse_arrival_date?: string | null; eta_confirmed_date?: string | null; eta_estimated_date?: string | null } = {};
+  for (const key of ["port_date", "warehouse_arrival_date", "eta_confirmed_date", "eta_estimated_date"] as const) {
+    // Keep omitted historical dates intact, including submissions from already-open forms.
+    if ((key === "port_date" || key === "warehouse_arrival_date") && !form.has(key)) continue;
     // New forms submit one ETA; accept already-open legacy forms too.
-    const input = form.has("eta_date") && key !== "port_date"
+    const input = form.has("eta_date") && (key === "eta_confirmed_date" || key === "eta_estimated_date")
       ? (key === "eta_estimated_date" ? form.get("eta_date") : null)
       : form.get(key);
     const value = String(input ?? "").trim();

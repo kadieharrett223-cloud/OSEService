@@ -3,8 +3,8 @@
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
-export function ArrivalDatesForm({ containerId, portDate, confirmedDate, estimatedDate }: {
-  containerId: string; portDate: string; confirmedDate: string; estimatedDate: string;
+export function ArrivalDatesForm({ containerId, warehouseDate, confirmedDate, estimatedDate }: {
+  containerId: string; warehouseDate: string; confirmedDate: string; estimatedDate: string;
 }) {
   const router = useRouter();
   const inFlight = useRef(false);
@@ -37,11 +37,9 @@ export function ArrivalDatesForm({ containerId, portDate, confirmedDate, estimat
 
   return <form onSubmit={save} className="mt-5 border-t border-[#e5e7eb] pt-4">
     <input type="hidden" name="container_id" value={containerId} />
-    <p className="text-xs font-semibold uppercase tracking-[0.1em] text-[#6b7280]">Update Arrival Dates</p>
-    <p className="mt-1 text-xs text-[#6b7280]">ETA Date is the expected warehouse arrival and sets customer coverage order. Record Confirmed Port Arrival only after the container actually reaches the port.</p>
     <fieldset disabled={saving || refreshing} className="mt-3 space-y-3">
-      <div><label className="label" htmlFor="eta_date">ETA Date</label><input id="eta_date" name="eta_date" type="date" className="input" defaultValue={confirmedDate || estimatedDate} /></div>
-      <div><label className="label" htmlFor="port_date">Confirmed Port Arrival</label><input id="port_date" name="port_date" type="date" className="input" defaultValue={portDate} /></div>
+      <div><label className="label" htmlFor="eta_date">ETA Port Date</label><input id="eta_date" name="eta_date" type="date" className="input" defaultValue={confirmedDate || estimatedDate} /></div>
+      <div><label className="label" htmlFor="warehouse_arrival_date">Confirmed Warehouse Arrival</label><input id="warehouse_arrival_date" name="warehouse_arrival_date" type="date" className="input" defaultValue={warehouseDate} /></div>
     </fieldset>
     <button disabled={saving || refreshing} aria-busy={saving} type="submit" className="mt-4 w-full rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1f2937] disabled:opacity-60">
       {saving ? "Saving…" : refreshing ? "Saved — Updating…" : "Save Dates"}

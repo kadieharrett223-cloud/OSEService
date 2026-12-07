@@ -35,10 +35,8 @@ export default async function ContainersPage({
       .select(`
         id,
         container_number,
-        supplier,
         order_date,
         entered_date,
-        payment_status,
         lifecycle_status,
         rush_status,
         china_port_handoff_eta_date,
@@ -47,8 +45,6 @@ export default async function ContainersPage({
         eta_confirmed_date,
         eta_estimated_date,
         warehouse_arrival_date,
-        remaining_balance,
-        notes,
         container_lines (
           id,
           ordered_qty,
@@ -159,7 +155,6 @@ export default async function ContainersPage({
               <thead className="bg-[#f9fafb] text-left text-[#6b7280]">
                 <tr>
                   <th className="px-3 py-3 font-semibold">Container #</th>
-                  <th className="px-3 py-3 font-semibold">Supplier</th>
                   <th className="px-3 py-3 font-semibold">Status</th>
                   <th className="px-3 py-3 font-semibold">Order / Entered</th>
                   <th className="px-3 py-3 font-semibold">Tracking / Port ETA</th>
@@ -172,10 +167,8 @@ export default async function ContainersPage({
                   const typedContainer = container as {
                     id: string;
                     container_number: string;
-                    supplier: string | null;
                     order_date: string | null;
                     entered_date: string | null;
-                    payment_status: string | null;
                     lifecycle_status: string;
                     rush_status: string | null;
                     china_port_handoff_eta_date: string | null;
@@ -183,8 +176,6 @@ export default async function ContainersPage({
                     tracking_number: string | null;
                     eta_confirmed_date: string | null;
                     eta_estimated_date: string | null;
-                    remaining_balance: number | null;
-                    notes: string | null;
                     container_lines?: Array<{ ordered_qty: number | null; on_order_qty: number | null; received_qty: number | null }>;
                   };
                   const eta = getEtaDisplay(typedContainer);
@@ -199,7 +190,6 @@ export default async function ContainersPage({
                   return (
                     <tr key={typedContainer.id} className="align-top">
                       <td className="px-3 py-3 font-medium text-[#111827]">{typedContainer.container_number}</td>
-                      <td className="px-3 py-3 text-[#374151]">{typedContainer.supplier ?? "—"}</td>
                       <td className="px-3 py-3">
                         <span className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#334155]">
                           {typedContainer.lifecycle_status}
@@ -251,7 +241,6 @@ export default async function ContainersPage({
               const typedContainer = container as {
                 id: string;
                 container_number: string;
-                supplier: string | null;
                 lifecycle_status: string;
                 entered_date: string | null;
                 eta_confirmed_date: string | null;
@@ -264,7 +253,6 @@ export default async function ContainersPage({
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <p className="font-semibold text-[#111827]">{typedContainer.container_number}</p>
-                      <p className="text-sm text-[#5a5a5a]">{typedContainer.supplier ?? "Supplier pending"}</p>
                     </div>
                     <div className="text-sm text-[#374151]">
                       <p>Entered {formatDate(typedContainer.entered_date)}</p>

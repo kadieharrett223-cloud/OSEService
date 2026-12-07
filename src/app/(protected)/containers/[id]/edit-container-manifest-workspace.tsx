@@ -20,17 +20,14 @@ export function EditContainerManifestWorkspace({
   containerId,
   lines,
   productOptions,
-  notes,
 }: {
   containerId: string;
   lines: ManifestLine[];
   productOptions: ProductOption[];
-  notes: string;
 }) {
   const [draftLines, setDraftLines] = useState(() => lines.map((line) => ({ ...line, plannedQty: String(line.plannedQty) })));
   const [addProductId, setAddProductId] = useState("");
   const [addQty, setAddQty] = useState("1");
-  const [draftNotes, setDraftNotes] = useState(notes);
   const availableProducts = useMemo(() => {
     const selected = new Set(draftLines.map((line) => line.productId));
     return productOptions.filter((product) => !selected.has(product.id));
@@ -50,9 +47,8 @@ export function EditContainerManifestWorkspace({
     return JSON.stringify({
       lines: draftLines.filter((line) => originalIds.has(line.id)).map((line) => ({ id: line.id, plannedQty: Number(line.plannedQty) || 0 })),
       additions: draftLines.filter((line) => !originalIds.has(line.id)).map((line) => ({ productId: line.productId, plannedQty: Number(line.plannedQty) || 0 })),
-      notes: draftNotes,
     });
-  }, [draftLines, draftNotes, lines]);
+  }, [draftLines, lines]);
 
   return (
     <section className="rounded-2xl border border-[#bfdbfe] bg-white p-6 shadow-sm">
@@ -89,7 +85,6 @@ export function EditContainerManifestWorkspace({
           <button type="button" onClick={addProduct} className="btn-secondary">Add Item</button>
         </div>
 
-        <label className="block text-sm font-medium text-[#374151]">Container notes<textarea value={draftNotes} onChange={(event) => setDraftNotes(event.target.value)} rows={3} className="mt-1 w-full rounded-md border border-[#d1d5db] px-3 py-2" /></label>
         <div className="flex justify-end"><SaveButton /></div>
       </form>
     </section>

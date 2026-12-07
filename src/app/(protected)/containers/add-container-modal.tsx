@@ -65,25 +65,12 @@ export function AddContainerModal({ createAction, products }: AddContainerModalP
                   <input id="container_number" name="container_number" className="input" required />
                 </div>
                 <div>
-                  <label className="label" htmlFor="supplier">Supplier</label>
-                  <input id="supplier" name="supplier" className="input" />
-                </div>
-                <div>
                   <label className="label" htmlFor="order_date">Order Date</label>
                   <input id="order_date" name="order_date" type="date" className="input" />
                 </div>
                 <div>
                   <label className="label" htmlFor="entered_date">Entered Date</label>
                   <input id="entered_date" name="entered_date" type="date" className="input" />
-                </div>
-                <div>
-                  <label className="label" htmlFor="payment_status">Payment Status</label>
-                  <select id="payment_status" name="payment_status" className="select" defaultValue="Pending">
-                    <option value="Pending">Pending</option>
-                    <option value="Partially Paid">Partially Paid</option>
-                    <option value="Paid">Paid</option>
-                    <option value="Cancelled">Cancelled</option>
-                  </select>
                 </div>
                 <div>
                   <label className="label" htmlFor="lifecycle_status">Lifecycle Status</label>
@@ -93,10 +80,6 @@ export function AddContainerModal({ createAction, products }: AddContainerModalP
                     <option value="INBOUND">INBOUND</option>
                     <option value="RECEIVED">RECEIVED</option>
                   </select>
-                </div>
-                <div>
-                  <label className="label" htmlFor="remaining_balance">Remaining Balance</label>
-                  <input id="remaining_balance" name="remaining_balance" type="number" step="0.01" className="input" />
                 </div>
                 <div>
                   <label className="label" htmlFor="tracking_number">Tracking Number</label>
@@ -169,11 +152,6 @@ export function AddContainerModal({ createAction, products }: AddContainerModalP
                   ))}
                 </div>
                 <p className="mt-1 text-xs text-[#64748b]">Search, select an existing product, then enter quantity. New products must be added on Inventory first; typing here never creates one.</p>
-              </div>
-
-              <div>
-                <label className="label" htmlFor="notes">Notes</label>
-                <textarea id="notes" name="notes" rows={4} className="textarea" />
               </div>
 
               <CreateContainerControls onCancel={() => setOpen(false)} />

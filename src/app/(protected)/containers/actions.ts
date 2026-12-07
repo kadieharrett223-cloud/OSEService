@@ -28,20 +28,12 @@ export async function createContainerAction(formData: FormData) {
     redirect("/containers?error=Container+number+is+required");
   }
 
-  const supplier = emptyToNull(formData.get("supplier"));
   const orderDate = emptyToNull(formData.get("order_date"));
   const enteredDate = emptyToNull(formData.get("entered_date")) ?? orderDate;
-  const depositAmount = emptyToNull(formData.get("deposit_amount"));
-  const depositDate = emptyToNull(formData.get("deposit_date"));
-  const finalPaymentAmount = emptyToNull(formData.get("final_payment_amount"));
-  const finalPaymentDate = emptyToNull(formData.get("final_payment_date"));
-  const remainingBalance = emptyToNull(formData.get("remaining_balance"));
-  const paymentStatus = emptyToNull(formData.get("payment_status")) ?? "Pending";
   const lifecycleStatus = emptyToNull(formData.get("lifecycle_status")) ?? "ORDERED";
   const trackingNumber = emptyToNull(formData.get("tracking_number"));
   const etaEstimatedDate = emptyToNull(formData.get(formData.has("eta_date") ? "eta_date" : "eta_estimated_date"));
   const etaConfirmedDate = formData.has("eta_date") ? null : emptyToNull(formData.get("eta_confirmed_date"));
-  const notes = emptyToNull(formData.get("notes"));
 
   // Validate every catalog identity before creating anything. A typo must
   // never create a new product or silently omit part of the manifest.
@@ -56,22 +48,22 @@ export async function createContainerAction(formData: FormData) {
     .from("containers")
     .insert({
       container_number: containerNumber,
-      supplier,
+      supplier: null,
       order_date: orderDate,
       entered_date: enteredDate,
-      deposit_amount: depositAmount ? Number(depositAmount) : null,
-      deposit_date: depositDate,
-      final_payment_amount: finalPaymentAmount ? Number(finalPaymentAmount) : null,
-      final_payment_date: finalPaymentDate,
-      remaining_balance: remainingBalance ? Number(remainingBalance) : null,
-      payment_status: paymentStatus,
+      deposit_amount: null,
+      deposit_date: null,
+      final_payment_amount: null,
+      final_payment_date: null,
+      remaining_balance: null,
+      payment_status: "Pending",
       lifecycle_status: lifecycleStatus,
       tracking_number: trackingNumber,
       port_date: emptyToNull(formData.get("port_date")),
       warehouse_arrival_date: emptyToNull(formData.get("warehouse_arrival_date")),
       eta_estimated_date: etaEstimatedDate,
       eta_confirmed_date: etaConfirmedDate,
-      notes,
+      notes: null,
     })
     .select("id")
     .single();
@@ -131,7 +123,6 @@ type ManifestAddition = {
 type ManifestPayload = {
   lines: ManifestLineEntry[];
   additions: ManifestAddition[];
-  notes: string | null;
 };
 
 function parseManifestPayload(raw: string): ManifestPayload | null {
@@ -156,7 +147,6 @@ function parseManifestPayload(raw: string): ManifestPayload | null {
     return {
       lines: lines.filter((entry): entry is ManifestLineEntry => Boolean(entry)),
       additions: additions.filter((entry): entry is ManifestAddition => Boolean(entry)),
-      notes: typeof parsed.notes === "string" ? parsed.notes.trim().slice(0, 4000) || null : null,
     };
   } catch {
     return null;
@@ -255,9 +245,6 @@ export async function updateContainerManifestAction(formData: FormData) {
     );
     if (insertError) redirect(`/containers/${containerId}?error=${encodeURIComponent(insertError.message)}`);
   }
-
-  const { error: notesError } = await supabase.from("containers").update({ notes: payload.notes }).eq("id", containerId);
-  if (notesError) redirect(`/containers/${containerId}?error=${encodeURIComponent(notesError.message)}`);
 
   await supabase.from("audit_log").insert({
     entity_type: "container",

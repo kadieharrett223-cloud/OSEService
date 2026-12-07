@@ -12,15 +12,8 @@ import { ReceiveContainerWorkspace } from "./receive-container-workspace";
 type ContainerDetailRow = {
   id: string;
   container_number: string;
-  supplier: string | null;
   order_date: string | null;
   entered_date: string | null;
-  deposit_amount: number | null;
-  deposit_date: string | null;
-  final_payment_amount: number | null;
-  final_payment_date: string | null;
-  remaining_balance: number | null;
-  payment_status: string | null;
   production_status: string | null;
   lifecycle_status: string | null;
   tracking_number: string | null;
@@ -28,13 +21,10 @@ type ContainerDetailRow = {
   eta_estimated_date: string | null;
   port_date: string | null;
   warehouse_arrival_date: string | null;
-  notes: string | null;
   rush_status: string | null;
   china_port_handoff_eta_date: string | null;
   china_departure_estimated_date: string | null;
   us_port_eta_date: string | null;
-  schedule_source_url: string | null;
-  schedule_note: string | null;
   schedule_checked_at: string | null;
   container_lines?: Array<{
     id: string;
@@ -46,13 +36,6 @@ type ContainerDetailRow = {
 
 function formatDate(value: string | null | undefined) {
   return formatCalendarDate(value, { year: "numeric" }, "—");
-}
-
-function formatCurrency(value: number | string | null | undefined) {
-  if (value === null || value === undefined || value === "") return "—";
-  const numeric = typeof value === "number" ? value : Number(value);
-  if (Number.isNaN(numeric)) return "—";
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(numeric);
 }
 
 function toDateInputValue(value: string | null | undefined) {
@@ -80,15 +63,8 @@ export default async function ContainerDetailPage({
       .select(`
         id,
         container_number,
-        supplier,
         order_date,
         entered_date,
-        deposit_amount,
-        deposit_date,
-        final_payment_amount,
-        final_payment_date,
-        remaining_balance,
-        payment_status,
         production_status,
         lifecycle_status,
         tracking_number,
@@ -96,13 +72,10 @@ export default async function ContainerDetailPage({
         eta_estimated_date,
         port_date,
         warehouse_arrival_date,
-        notes,
         rush_status,
         china_port_handoff_eta_date,
         china_departure_estimated_date,
         us_port_eta_date,
-        schedule_source_url,
-        schedule_note,
         schedule_checked_at,
         container_lines (
           id,
@@ -190,7 +163,6 @@ export default async function ContainerDetailPage({
               plannedQty: line.expectedQty,
             }))}
             productOptions={productOptions}
-            notes={container.notes ?? ""}
           />
           <ReceiveContainerWorkspace
             containerId={container.id}
@@ -397,10 +369,6 @@ export default async function ContainerDetailPage({
             <h2 className="text-xl font-semibold text-[#111827]">Basic Information</h2>
             <dl className="mt-4 space-y-3 text-sm text-[#374151]">
               <div className="flex justify-between gap-4">
-                <dt className="font-medium text-[#6b7280]">Supplier</dt>
-                <dd>{container.supplier ?? "—"}</dd>
-              </div>
-              <div className="flex justify-between gap-4">
                 <dt className="font-medium text-[#6b7280]">Status</dt>
                 <dd>{container.lifecycle_status}</dd>
               </div>
@@ -436,30 +404,10 @@ export default async function ContainerDetailPage({
               <div className="flex justify-between gap-4"><dt className="font-medium text-[#6b7280]">General arrival estimate</dt><dd>{formatDate(container.eta_estimated_date)}</dd></div>
               <div className="flex justify-between gap-4"><dt className="font-medium text-[#6b7280]">Actual port arrival</dt><dd>{formatDate(container.port_date)}</dd></div>
             </dl>
-            {container.schedule_note ? <p className="mt-4 whitespace-pre-wrap rounded-lg bg-[#f8fafc] p-3 text-sm text-[#334155]">{container.schedule_note}</p> : null}
-            {container.schedule_source_url ? <a href={container.schedule_source_url} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block text-sm font-medium text-[#9f0712] underline">Schedule source</a> : null}
             {container.schedule_checked_at ? <p className="mt-2 text-xs text-[#6b7280]">Checked {formatDate(container.schedule_checked_at)}</p> : null}
             </details>
           </div>
 
-          <div className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-sm">
-            <h2 className="text-xl font-semibold text-[#111827]">Logistics</h2>
-            <dl className="mt-4 space-y-3 text-sm text-[#374151]">
-              <div className="flex justify-between gap-4">
-                <dt className="font-medium text-[#6b7280]">Payment Status</dt>
-                <dd>{container.payment_status ?? "—"}</dd>
-              </div>
-              <div className="flex justify-between gap-4">
-                <dt className="font-medium text-[#6b7280]">Remaining Balance</dt>
-                <dd>{formatCurrency(container.remaining_balance)}</dd>
-              </div>
-            </dl>
-          </div>
-
-          <div className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-sm">
-            <h2 className="text-xl font-semibold text-[#111827]">Notes</h2>
-            <p className="mt-3 whitespace-pre-wrap text-sm text-[#374151]">{container.notes || "No notes have been added for this container yet."}</p>
-          </div>
         </div>
       </div>
     </div>

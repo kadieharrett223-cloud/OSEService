@@ -157,7 +157,7 @@ export default async function ContainersPage({
                   <th className="px-3 py-3 font-semibold">Container #</th>
                   <th className="px-3 py-3 font-semibold">Status</th>
                   <th className="px-3 py-3 font-semibold">Order / Entered</th>
-                  <th className="px-3 py-3 font-semibold">Tracking / Port ETA</th>
+                  <th className="px-3 py-3 font-semibold">Tracking / Arrival Estimate</th>
                   <th className="px-3 py-3 font-semibold">Products / Units</th>
                   <th className="px-3 py-3 font-semibold">Action</th>
                 </tr>
@@ -256,7 +256,7 @@ export default async function ContainersPage({
                     </div>
                     <div className="text-sm text-[#374151]">
                       <p>Entered {formatDate(typedContainer.entered_date)}</p>
-                      <p className="mt-1">Port ETA {eta.label}</p>
+                      <p className="mt-1">Arrival estimate {eta.label}</p>
                       <p className="mt-1">Warehouse Arrival {formatDate(typedContainer.warehouse_arrival_date)}</p>
                     </div>
                     <Link href={`/containers/${typedContainer.id}`} className="btn-secondary">Open / View Details</Link>

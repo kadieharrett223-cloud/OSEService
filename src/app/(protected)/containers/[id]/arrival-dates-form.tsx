@@ -38,7 +38,7 @@ export function ArrivalDatesForm({ containerId, warehouseDate, confirmedDate, es
   return <form onSubmit={save} className="mt-5 border-t border-[#e5e7eb] pt-4">
     <input type="hidden" name="container_id" value={containerId} />
     <fieldset disabled={saving || refreshing} className="mt-3 space-y-3">
-      <div><label className="label" htmlFor="eta_date">ETA Port Date</label><input id="eta_date" name="eta_date" type="date" className="input" defaultValue={confirmedDate || estimatedDate} /></div>
+      <div><label className="label" htmlFor="eta_date">Arrival Estimate</label><input id="eta_date" name="eta_date" type="date" className="input" defaultValue={confirmedDate || estimatedDate} /></div>
       <div><label className="label" htmlFor="warehouse_arrival_date">Confirmed Warehouse Arrival</label><input id="warehouse_arrival_date" name="warehouse_arrival_date" type="date" className="input" defaultValue={warehouseDate} /></div>
     </fieldset>
     <button disabled={saving || refreshing} aria-busy={saving} type="submit" className="mt-4 w-full rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1f2937] disabled:opacity-60">

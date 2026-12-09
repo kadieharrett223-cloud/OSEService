@@ -385,7 +385,7 @@ export default async function ContainerDetailPage({
                 <dd>{container.tracking_number ?? "—"}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="font-medium text-[#6b7280]">ETA Port Date</dt>
+                <dt className="font-medium text-[#6b7280]">Arrival Estimate</dt>
                 <dd>{container.eta_confirmed_date ? formatDate(container.eta_confirmed_date) : container.eta_estimated_date ? formatDate(container.eta_estimated_date) : "Pending"}</dd>
               </div>
             </dl>

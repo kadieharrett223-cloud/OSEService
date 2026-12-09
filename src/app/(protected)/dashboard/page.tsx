@@ -19,23 +19,11 @@ function isOperationalInventoryProduct(product: ProductRow) {
   return product.sku?.trim().toUpperCase() !== "TEST";
 }
 
-async function loadAllInventoryTransactions() {
-  const supabase = getSupabaseAdmin();
-  const rows: InventoryTransactionRow[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from("inventory_transactions").select("product_id, bucket, delta, created_at").order("id").range(from, from + 999);
-    if (error) throw error;
-    rows.push(...((data ?? []) as InventoryTransactionRow[]));
-    if ((data ?? []).length < 1000) return rows;
-  }
-}
-
 const getCachedDashboardDataset = unstable_cache(async () => {
   const supabase = getSupabaseAdmin();
   const [
     { data: products },
     { data: inventoryTransactions },
-    allInventoryTransactions,
     { data: containers },
     { data: cases },
     { data: installations },
@@ -44,7 +32,6 @@ const getCachedDashboardDataset = unstable_cache(async () => {
   ] = await Promise.all([
     supabase.from("products").select("id, sku, canonical_name"),
     supabase.from("inventory_transactions").select("product_id, bucket, delta, created_at").order("created_at", { ascending: false }).limit(120),
-    loadAllInventoryTransactions(),
     fetchQueuePages((from, to) => supabase.from("containers").select("id, container_number, lifecycle_status, created_at, updated_at, entered_date, eta_confirmed_date, eta_estimated_date").order("id").range(from, to)).then(data => ({ data })),
     supabase.from("customer_service_cases").select("id, case_number, status, priority, updated_at").order("updated_at", { ascending: false }).limit(120),
     supabase.from("installation_jobs").select("id, status").order("updated_at", { ascending: false }).limit(120),
@@ -52,8 +39,8 @@ const getCachedDashboardDataset = unstable_cache(async () => {
     fetchQueuePages((from, to) => supabase.from("inventory_stock_routes").select("product_id,stock_product_id,operational_key").order("product_id").range(from, to)),
   ]);
 
-  return { products, inventoryTransactions, allInventoryTransactions, containers, cases, installations, audits, stockRoutes };
-}, ["dashboard-read-model-authoritative-demand-v10"], { revalidate: 60, tags: [INVENTORY_READ_MODEL_CACHE_TAG] });
+  return { products, inventoryTransactions, containers, cases, installations, audits, stockRoutes };
+}, ["dashboard-read-model-fresh-stock-v11"], { revalidate: 60, tags: [INVENTORY_READ_MODEL_CACHE_TAG] });
 
 type InventoryTransactionRow = {
   product_id: string | null;
@@ -138,12 +125,12 @@ function getContainerEtaDate(container: ContainerRow) {
 
 export default async function DashboardPage() {
   await requireUser();
-  const [dataset, { displayRows }, { tabCounts }] = await Promise.all([
+  const [dataset, { displayRows, stockTransactions }, { tabCounts }] = await Promise.all([
     getCachedDashboardDataset(),
     loadInventoryDisplayModel(),
     getCachedOrdersDataset(),
   ]);
-  const { products, inventoryTransactions, allInventoryTransactions, containers, cases, installations, audits, stockRoutes } = dataset;
+  const { products, inventoryTransactions, containers, cases, installations, audits, stockRoutes } = dataset;
 
   const productRows = ((products ?? []) as ProductRow[]).filter(isOperationalInventoryProduct);
   const transactionRows = (inventoryTransactions ?? []) as InventoryTransactionRow[];
@@ -152,7 +139,7 @@ export default async function DashboardPage() {
   const installationRows = (installations ?? []) as InstallationRow[];
   const auditRows = (audits ?? []) as AuditRow[];
 
-  const { onFloorInventory } = dashboardStockSummary(productRows, allInventoryTransactions, stockRoutes);
+  const { onFloorInventory } = dashboardStockSummary(productRows, stockTransactions, stockRoutes);
   const { availableInventory, lowOutOfStock } = dashboardAvailabilitySummary(displayRows);
 
   const incomingInventory = displayRows.reduce((sum, row) => sum + row.incoming, 0);

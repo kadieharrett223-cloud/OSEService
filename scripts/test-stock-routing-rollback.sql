@@ -10,7 +10,9 @@ declare
  floor_qty numeric; result jsonb; before_count bigint;
 begin
  insert into public.products(id,sku,canonical_name) values(owner_id,key,'Synthetic stock routing test'),(alias_id,'HK-'||key,'Synthetic alias'),(extra_id,key||'PART','Synthetic separate part');
- insert into public.inventory_stock_routes(product_id,stock_product_id,operational_key) values(owner_id,owner_id,key),(alias_id,owner_id,key);
+ -- Product insertion now initializes a self route; bind only these synthetic fixture identities.
+ insert into public.inventory_stock_routes(product_id,stock_product_id,operational_key) values(owner_id,owner_id,key),(alias_id,owner_id,key)
+ on conflict(product_id) do update set stock_product_id=excluded.stock_product_id,operational_key=excluded.operational_key;
  insert into public.shipping_orders(id,order_number) values(order_id,key);
  insert into public.shipping_order_lines(id,shipping_order_id,product_id,ordered_qty,approved_qty,approval_status,fulfillment_source)
  values(line_id,order_id,alias_id,3,3,'APPROVED','WAREHOUSE'),(untouched_id,order_id,extra_id,4,4,'APPROVED','WAREHOUSE');
@@ -45,13 +47,14 @@ begin
    if sqlerrm not like 'Shipment predates the latest stock recount%' then raise; end if;
  end;
  if (select count(*) from public.order_shipments where shipping_order_id=order_id)<>1 then raise exception 'Rejected shipment was not atomic'; end if;
- -- An unbound manufacturer-prefixed catalog copy joins the established owner.
+ -- New products remain distinct until their physical stock identity is explicitly reviewed.
  declare new_copy uuid:=gen_random_uuid(); begin
    insert into public.products(id,sku,canonical_name) values(new_copy,'FB-'||key,'Synthetic new catalog copy');
    insert into public.inventory_transactions(product_id,bucket,delta,source_type,source_event_key,reason) values(new_copy,'ON_FLOOR',1,'CONTAINER_RECEIVED',key||':new-copy','Synthetic new receipt');
-   if (select stock_product_id from public.inventory_stock_routes where product_id=new_copy)<>owner_id then raise exception 'New duplicate opened a separate stock ledger'; end if;
+   if (select stock_product_id from public.inventory_stock_routes where product_id=new_copy)<>new_copy then raise exception 'New product was automatically merged'; end if;
+   if (select sum(delta) from public.inventory_transactions where product_id=new_copy and bucket='ON_FLOOR')<>1 then raise exception 'New product receipt mismatch'; end if;
  end;
- if (select sum(delta) from public.inventory_transactions where product_id=owner_id and bucket='ON_FLOOR')<>6 then raise exception 'New product receipt mismatch'; end if;
+ if (select sum(delta) from public.inventory_transactions where product_id=owner_id and bucket='ON_FLOOR')<>5 then raise exception 'New product changed existing stock'; end if;
 end $$;
 rollback;
 select 'PASS: shipment, edit, retry, unselected lines, receipt, recount, backdated guard, new duplicate; all synthetic rows rolled back' result;

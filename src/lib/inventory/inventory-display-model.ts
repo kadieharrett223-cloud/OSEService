@@ -251,20 +251,19 @@ type InventoryBaseDataset = {
   oldErpProducts: OldErpProductSourceRow[];
 };
 
-const getCachedInventoryBaseDataset = unstable_cache(async (): Promise<InventoryBaseDataset> => {
+const getCachedInventoryBaseDataset = unstable_cache(async (): Promise<Omit<InventoryBaseDataset, "transactions">> => {
   const supabase = getSupabaseAdmin();
-  const [productData, aliases, transactions, containerLines, displayGroupData, oldErpProducts] = await Promise.all([
+  const [productData, aliases, containerLines, displayGroupData, oldErpProducts] = await Promise.all([
     fetchQueuePages((from, to) => supabase.from("products").select("id, sku, status, canonical_name, description, source_record_id, inventory_group, inventory_sort_order").order("id").range(from, to), 1, 1000)
       .catch(() => fetchQueuePages((from, to) => supabase.from("products").select("id, sku, status, canonical_name, description, source_record_id").order("id").range(from, to), 1, 1000)),
     fetchQueuePages((from, to) => supabase.from("product_aliases").select("product_id, alias").order("id").range(from, to), 1, 1000),
-    loadInventoryStockHistory(supabase),
     fetchQueuePages((from, to) => supabase.from("container_lines").select("product_id, on_order_qty, received_qty, container_id, containers (container_number, lifecycle_status, eta_confirmed_date, eta_estimated_date, port_date, entered_date)").order("id").range(from, to), 3),
     fetchQueuePages((from, to) => supabase.from("inventory_display_groups").select("name, sort_order").order("name").range(from, to)),
     fetchQueuePages((from, to) => supabase.from("old_erp_source_records").select("source_record_id, raw_payload").eq("source_container", "Products").order("id").range(from, to), 1, 1000),
   ]);
   const products = (productData as unknown as ProductRow[]).sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
-  return { products, aliases, transactions, containerLines, displayGroupData, oldErpProducts } as unknown as InventoryBaseDataset;
-}, ["inventory-base-read-model-product-descriptions-v7"], { revalidate: 300, tags: [INVENTORY_READ_MODEL_CACHE_TAG] });
+  return { products, aliases, containerLines, displayGroupData, oldErpProducts } as unknown as Omit<InventoryBaseDataset, "transactions">;
+}, ["inventory-catalog-without-stock-v8"], { revalidate: 300, tags: [INVENTORY_READ_MODEL_CACHE_TAG] });
 
 function getAssignmentLabel(line: QueueLine) {
   const allocations = line.inventory_allocations ?? [];
@@ -288,16 +287,18 @@ function getAssignmentLabel(line: QueueLine) {
 
 /** The full catalog projection shared by Inventory and Dashboard, before UI pagination. */
 export async function loadInventoryDisplayModel(q = "") {
-  const [inventoryBase, packageDimensionsBySku, sharedCanonicalQueue] = await Promise.all([
+  const [inventoryBase, packageDimensionsBySku, sharedCanonicalQueue, transactions] = await Promise.all([
     getCachedInventoryBaseDataset(),
     getCachedPackageDimensionsBySku(),
     loadCanonicalCustomerQueue(),
+    // Committed stock must never wait for catalog cache expiry or background revalidation.
+    loadInventoryStockHistory(getSupabaseAdmin()),
   ]);
-  return projectInventoryDisplayModel(inventoryBase, packageDimensionsBySku, sharedCanonicalQueue, q);
+  return projectInventoryDisplayModel({ ...inventoryBase, transactions }, packageDimensionsBySku, sharedCanonicalQueue, q);
 }
 
 export function projectInventoryDisplayModel(
-  inventoryBase: Awaited<ReturnType<typeof getCachedInventoryBaseDataset>>,
+  inventoryBase: InventoryBaseDataset,
   packageDimensionsBySku: Record<string, PackageDimensions>,
   sharedCanonicalQueue: Awaited<ReturnType<typeof loadCanonicalCustomerQueue>>,
   q = "",
@@ -787,7 +788,7 @@ export function projectInventoryDisplayModel(
     const coverage = coverageByLineId.get(queueRow.lineId);
     if (coverage && !coverageByLineId.has(lineId)) coverageByLineId.set(lineId, coverage);
   }
-  return { displayRows, groupNames, coverageByLineId, coverageByProduct,
+  return { displayRows, groupNames, coverageByLineId, coverageByProduct, stockTransactions: transactionRows,
     containerSupplyByProduct: coverageContainerSupplyByProduct,
     canonicalProductKeyById: canonicalInventoryKeyByProductId, canonicalQueue: sharedCanonicalQueue,
     productIdBySku: buildSafeQboProductIdByAlias(productRows, productAliasRows as Array<{ product_id: string; alias: string | null }>) };

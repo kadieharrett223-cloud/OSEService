@@ -8,7 +8,7 @@ it("shows exactly two arrival date controls and preserves the existing effective
   try {
     const html = renderToStaticMarkup(React.createElement(ArrivalDatesForm, {containerId: "container", warehouseDate: "2027-01-03", confirmedDate: "2026-12-30", estimatedDate: "2027-01-15"}));
     expect((html.match(/type="date"/g) ?? []).length).toBe(2);
-    expect(html).toContain("ETA Port Date");
+    expect(html).toContain("Arrival Estimate");
     expect(html).toContain("Confirmed Warehouse Arrival");
     expect(html).toContain('name="warehouse_arrival_date"');
     expect(html).toContain('value="2027-01-03"');

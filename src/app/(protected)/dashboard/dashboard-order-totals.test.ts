@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 vi.mock("next/cache", () => ({ unstable_cache: (fn: unknown) => fn }));
 vi.mock("@/lib/auth", () => ({ requireUser: async () => ({ id: "synthetic-user" }) }));
 vi.mock("@/lib/orders/orders-list-read-model", () => ({ getCachedOrdersDataset: async () => ({ tabCounts: { orders: 5000, new: 3300, warehouse: 17, partial: 102, archived: 278, cancelled: 65 } }) }));
-vi.mock("@/lib/inventory/inventory-display-model", () => ({ loadInventoryDisplayModel: async () => ({ displayRows: [{ availableNow: 3, incoming: 7 }] }) }));
+vi.mock("@/lib/inventory/inventory-display-model", () => ({ loadInventoryDisplayModel: async () => ({ displayRows: [{ availableNow: 3, incoming: 7 }], stockTransactions: [] }) }));
 vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdmin: () => ({ from(table: string) {
   if (table === "shipping_orders") throw new Error("Dashboard cannot replace complete Orders totals with a partial raw order sample");
   const q: any = { select() { return q; }, order() { return q; }, limit() { return q; }, range() { return q; }, then(resolve: any, reject: any) { return Promise.resolve({ data: [], error: null }).then(resolve, reject); } }; return q;

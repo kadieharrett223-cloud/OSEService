@@ -49,5 +49,5 @@ it("loads invoice evidence once per ID and retains void filtering and complete c
  expect(fixture.selections.find(r=>r.table==='shipping_order_lines')?.fields).not.toContain('raw_payload');
  expect(fixture.reads.filter(r=>r.table==='products')).toContainEqual({table:'products',from:1000,to:1999});
  expect(fixture.reads.filter(r=>r.table==='products').length).toBeLessThan(6);
- expect(fixture.reads.find(r=>r.table==='shipping_order_lines')).toEqual({table:'shipping_order_lines',from:0,to:249});
+ expect(fixture.reads.find(r=>r.table==='shipping_order_lines')).toEqual({table:'shipping_order_lines',from:0,to:499});
 });

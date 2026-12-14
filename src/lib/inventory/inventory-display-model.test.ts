@@ -129,6 +129,8 @@ it("consumes one merged customer obligation once across distinct constituent inv
   expect(model.coverageByLineId.get("one")).toMatchObject({warehouseQty:1,incomingQty:1,unassignedQty:0});
   expect(model.coverageByLineId.get("two")).toBe(model.coverageByLineId.get("one"));
   expect(model.coverageByProduct.get("JACK")?.demand).toHaveLength(1);
+  expect(model.displayRows[0].openDemand).toBe(2);
+  expect(model.displayRows[0].customerQueue).toEqual([expect.objectContaining({ openQty: 2 })]);
 });
 
 it("keeps confirmed port arrival separate from ETA in incoming details and customer forecasts", () => {
@@ -140,4 +142,26 @@ it("keeps confirmed port arrival separate from ETA in incoming details and custo
   const incoming = model.displayRows.find(row => row.sku === "LIFT")!.incomingContainers[0];
   expect(incoming.eta).not.toContain("Dec 6");
   expect(model.coverageByLineId.get("open")?.allocations[0].etaDate).toBeNull();
+});
+
+it("does not resurrect shipped sibling quantities from a repeated invoice product total", () => {
+  const parent = { id: "order", source_invoice_id: "invoice", legacy_customer_name: "Customer" };
+  // Two of four units shipped on a separate QBO line, which is correctly absent
+  // from the canonical open queue. The surviving line carries the other two.
+  const line = { id: "remaining", product_id: "lift", qbo_invoice_line_id: "open-qbo",
+    ordered_qty: 2, approved_qty: 2, canonical_obligation_qty: 2, fulfilled_qty: 0,
+    approval_status: "APPROVED", fulfillment_status: "PENDING", warehouse_status: "WAITING",
+    inventory_allocations: [], shipping_orders: parent };
+  const entry = { lineId: line.id, openQty: 2, position: "1-2" };
+  const queue = { canonicalLines: [line], queue: [entry], queueByLineId: new Map([[line.id, entry]]),
+    qboInvoiceLines: ["shipped-qbo", "open-qbo"].map(id => ({ id, qbo_invoice_id: "invoice", product_id: "lift", ordered_qty: 2, qbo_sku: "LIFT" }))
+  } as unknown as Parameters<typeof projectInventoryDisplayModel>[2];
+  const base = { products: [{ id: "lift", sku: "LIFT", canonical_name: "Lift" }], aliases: [], oldErpProducts: [], displayGroupData: [],
+    transactions: [{ product_id: "lift", bucket: "ON_FLOOR", delta: 3, source_type: "RECOUNT" }], containerLines: [] };
+  const before = JSON.stringify({ base, line });
+  const model = projectInventoryDisplayModel(base, {}, queue);
+  expect(model.displayRows[0]).toMatchObject({ onFloor: 3, openDemand: 2, availableNow: 1, backorderedNow: 0 });
+  expect(model.displayRows[0].customerQueue).toEqual([expect.objectContaining({ openQty: 2, invoiceOrderedQty: 4 })]);
+  expect(model.coverageByLineId.get(line.id)).toMatchObject({ warehouseQty: 2, incomingQty: 0 });
+  expect(JSON.stringify({ base, line })).toBe(before);
 });

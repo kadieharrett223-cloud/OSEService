@@ -13,6 +13,7 @@ export type CustomerDemandRow = {
   invoiceOrderedQty: number | null;
   provenInvoiceShippedQty: number;
   invoiceFullyShipped: boolean;
+  canonicalOpenQty?: number;
 };
 
 /** Produces one active Customer List row per source invoice after authoritative shipment reconciliation. */
@@ -28,6 +29,9 @@ export function mergeOpenCustomerDemand<T extends CustomerDemandRow>(items: T[])
       continue;
     }
     existing.openQty += item.openQty;
+    if (item.canonicalOpenQty != null) {
+      existing.canonicalOpenQty = (existing.canonicalOpenQty ?? 0) + item.canonicalOpenQty;
+    }
     existing.warehouseQty += item.warehouseQty;
     existing.waitingQty += item.waitingQty;
     existing.inWarehouse = existing.inWarehouse || item.inWarehouse;
@@ -45,6 +49,18 @@ export function mergeOpenCustomerDemand<T extends CustomerDemandRow>(items: T[])
       item.warehouseQty = 0;
       item.waitingQty = 0;
       item.inWarehouse = false;
+      continue;
+    }
+    // The canonical queue already reconciles split invoice lines and completed
+    // siblings. Re-expanding its remainder to the invoice/product total would
+    // resurrect units shipped on a sibling no longer in the active queue.
+    if (item.canonicalOpenQty != null) {
+      item.openQty = Math.max(0, item.canonicalOpenQty);
+      item.warehouseQty = Math.min(item.warehouseQty, item.openQty);
+      item.waitingQty = Math.max(0, item.openQty - item.warehouseQty);
+      item.inWarehouse = item.warehouseQty > 0;
+      item.qty = Math.max(item.approvedQty, item.openQty + item.shippedQty);
+      item.approvedQty = item.qty;
       continue;
     }
     if (item.invoiceOrderedQty == null) continue;

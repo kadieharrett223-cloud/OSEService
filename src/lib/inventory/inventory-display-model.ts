@@ -460,9 +460,9 @@ export function projectInventoryDisplayModel(
   for (const line of dedupedQueueLineRows) {
     if (!line.product_id || !isOpenQueueLine(line)) continue;
     const sharedQueueRow = sharedCanonicalQueue.queueByLineId.get(line.id);
-    if (!sharedQueueRow) continue;
+    if (!sharedQueueRow || sharedQueueRow.lineId !== line.id) continue;
 
-    const operationalOpenQty = Math.max(0, customerQueueObligationQty(line) - Number(line.fulfilled_qty ?? 0));
+    const operationalOpenQty = Math.max(0, sharedQueueRow.openQty);
     const sourceInvoiceId = line.shipping_orders?.source_invoice_id ?? null;
     const invoiceOrderedQty = sourceInvoiceId && line.product_id
       ? invoiceQtyByInvoiceProduct.get(`${sourceInvoiceId}|${line.product_id}`) ?? null
@@ -471,8 +471,8 @@ export function projectInventoryDisplayModel(
       ? provenInvoiceShippedQtyByProduct.get(`${sourceInvoiceId}|${line.product_id}`) ?? 0
       : 0;
     const invoiceFullyShipped = Boolean(sourceInvoiceId && qboInvoiceFullyShippedIds.has(sourceInvoiceId));
-    const shippedQty = Math.max(0, Number(line.fulfilled_qty ?? 0));
-    const approvedQty = invoiceOrderedQty ?? customerQueueObligationQty(line);
+    const shippedQty = Math.max(0, Number(sharedQueueRow.shippedQty ?? line.fulfilled_qty ?? 0));
+    const approvedQty = Math.max(operationalOpenQty + shippedQty, sharedQueueRow.approvedQty ?? customerQueueObligationQty(line));
     const normalizedShippedQty = Math.min(approvedQty, shippedQty);
     const openQty = Math.max(0, approvedQty - normalizedShippedQty);
     const qty = approvedQty;
@@ -495,6 +495,7 @@ export function projectInventoryDisplayModel(
       lineId: line.id,
       logicalDemandKey: demandLineIdentity(line),
       openQty,
+      canonicalOpenQty: operationalOpenQty,
       warehouseQty: warehouseDisplay.warehouseQty,
       waitingQty: warehouseDisplay.waitingQty,
       inWarehouse: warehouseDisplay.inWarehouse,
@@ -702,7 +703,7 @@ export function projectInventoryDisplayModel(
   const displayRows = Array.from(canonicalGroups.values())
     .map((group) => {
       // Customer list displays one row per invoice/order for a product, and quantity is
-      // authoritative to invoice line quantities when available.
+      // authoritative to the canonical remaining obligation, including split shipments.
       group.customerQueue = mergeOpenCustomerDemand(group.customerQueue);
       group.openDemand = group.customerQueue.reduce((sum, item) => sum + item.openQty, 0);
 

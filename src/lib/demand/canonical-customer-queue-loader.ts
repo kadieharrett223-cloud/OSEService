@@ -86,14 +86,14 @@ async function fetchByIds<T>(ids: string[], fetch: (batch: string[]) => PromiseL
 async function loadCanonicalCustomerQueueFromDatabase(): Promise<CachedCanonicalCustomerQueue> {
   const supabase = getSupabaseAdmin();
   const read = createQueueReadPool(4);
-  const fetchAll = <T,>(fetch: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>) =>
-    fetchQueuePages((from, to) => read(() => fetch(from, to)), 3);
+  const fetchAll = <T,>(fetch: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>, pageSize = 1000) =>
+    fetchQueuePages((from, to) => read(() => fetch(from, to)), 3, pageSize);
   const fetchIds = <T,>(ids: string[], fetch: (batch: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) =>
     fetchByIds(ids, (batch) => read(() => fetch(batch)));
   const [products, aliases, rawLines, fulfillmentRows, reviewedResolutions, mappingRows, archivedIdentityBySourceRecordId] = await Promise.all([
     fetchAll((from, to) => supabase.from("products").select("id,sku,canonical_name,source_record_id").order("id", { ascending: true }).range(from, to)),
     fetchAll((from, to) => supabase.from("product_aliases").select("product_id,alias").order("id", { ascending: true }).range(from, to)),
-    fetchAll((from, to) => supabase.from("shipping_order_lines").select(`id,customer_queue_paused,customer_queue_pause_reason,product_id,ordered_qty,approved_qty,fulfilled_qty,approval_status,fulfillment_status,fulfillment_source,fulfillment_notes,priority,warehouse_status,queue_position_start,queue_position_count,queue_position_override,queue_position_override_reason,queue_position_override_at,queue_position_override_by,legacy_item_code,qbo_invoice_line_id,source_record_id,qbo_invoice_lines(qbo_line_id,qbo_sku),shipping_orders(id,source_invoice_id,source_type,order_number,duplicate_of_order_id,cancellation_status,review_status,created_at,first_payment_at,legacy_customer_name,fulfillment_method,qbo_invoices(invoice_number,invoice_date,raw_payload,customers(company_name,full_name))),products(sku,canonical_name),inventory_allocations(source_type,container_id,quantity,allocation_status,containers(container_number,lifecycle_status,eta_confirmed_date,eta_estimated_date))`).neq("fulfillment_status", "CANCELLED").order("id", { ascending: true }).range(from, to)),
+    fetchAll((from, to) => supabase.from("shipping_order_lines").select(`id,customer_queue_paused,customer_queue_pause_reason,product_id,ordered_qty,approved_qty,fulfilled_qty,approval_status,fulfillment_status,fulfillment_source,fulfillment_notes,priority,warehouse_status,queue_position_start,queue_position_count,queue_position_override,queue_position_override_reason,queue_position_override_at,queue_position_override_by,legacy_item_code,qbo_invoice_line_id,source_record_id,qbo_invoice_lines(qbo_line_id,qbo_sku),shipping_orders(id,source_invoice_id,source_type,order_number,duplicate_of_order_id,cancellation_status,review_status,created_at,first_payment_at,legacy_customer_name,fulfillment_method,qbo_invoices(invoice_number,invoice_date,customers(company_name,full_name))),products(sku,canonical_name),inventory_allocations(source_type,container_id,quantity,allocation_status,containers(container_number,lifecycle_status,eta_confirmed_date,eta_estimated_date))`).neq("fulfillment_status", "CANCELLED").order("id", { ascending: true }).range(from, to), 250),
     fetchAll((from, to) => supabase.from("fulfillments").select("shipping_order_line_id,fulfilled_qty").order("id", { ascending: true }).range(from, to)),
     fetchAll((from, to) => supabase.from("reviewed_obligation_resolutions").select("source_record_id,qbo_invoice_line_id,resolution_type,status").eq("status", "ACTIVE").order("id", { ascending: true }).range(from, to)),
     supabase.from("manual_product_mapping_queue").select("source_sku").eq("status", "OPEN"),
@@ -146,7 +146,18 @@ async function loadCanonicalCustomerQueueFromDatabase(): Promise<CachedCanonical
     if (parent.duplicate_of_order_id || String(parent.cancellation_status ?? "").toUpperCase() === "CANCELLED" || String(parent.qbo_invoices?.raw_payload?.PrivateNote ?? "").toUpperCase() === "VOIDED") continue;
     activeQboParentsByNumber.set(String(parent.order_number), [...(activeQboParentsByNumber.get(String(parent.order_number)) ?? []), parent]);
   }
-  const bridged = queueLines.map((line) => {
+  // Read each invoice payload once by its unique ID instead of repeating its
+  // full JSON in every joined line/page. Restore the identical parent shape
+  // before any identity, void, quantity or customer-priority calculation.
+  const bridged = queueLines.map((sourceLine) => {
+    const sourceParent = sourceLine.shipping_orders;
+    const line = sourceParent?.qbo_invoices ? {
+      ...sourceLine,
+      shipping_orders: { ...sourceParent, qbo_invoices: {
+        ...sourceParent.qbo_invoices,
+        raw_payload: payloadByInvoiceId.get(sourceParent.source_invoice_id ?? "") ?? sourceParent.qbo_invoices.raw_payload,
+      } },
+    } : sourceLine;
     const sourceInvoiceId = line.shipping_orders?.source_invoice_id;
     const parent = line.shipping_orders;
     const parentFields = { parent_duplicate_of_order_id: parent?.duplicate_of_order_id ?? null, parent_cancellation_status: parent?.cancellation_status ?? null, parent_review_status: parent?.review_status ?? null, parent_qbo_voided: String(payloadByInvoiceId.get(sourceInvoiceId ?? "")?.PrivateNote ?? "").toUpperCase() === "VOIDED", parent_source_invoice_id: sourceInvoiceId ?? null, parent_source_type: parent?.source_type ?? null };
@@ -318,7 +329,7 @@ const getCachedCanonicalCustomerQueue = unstable_cache(
   // data cache can survive a deployment, so reusing the old key would keep
   // projecting a stale pre-fix queue for up to five minutes after a safe
   // identity-only correction ships.
-  ["canonical-customer-queue-read-model-v17-misc-non-inventory"],
+  ["canonical-customer-queue-read-model-v18-batched-invoice-payloads"],
   { revalidate: 300, tags: [CANONICAL_CUSTOMER_QUEUE_CACHE_TAG] },
 );
 

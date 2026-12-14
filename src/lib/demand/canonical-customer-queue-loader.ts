@@ -73,8 +73,9 @@ const customerName = (line: CanonicalQueueLine) => line.shipping_orders?.qbo_inv
   ?? line.shipping_orders?.legacy_customer_name
   ?? "Customer pending";
 
-async function fetchByIds<T>(ids: string[], fetch: (batch: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
-  const batches = Array.from({ length: Math.ceil(ids.length / 100) }, (_, index) => ids.slice(index * 100, index * 100 + 100));
+// UUID batches stay below the request URL limit; the shared pool still caps all reads at four.
+async function fetchByIds<T>(ids: string[], fetch: (batch: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, batchSize = 180) {
+  const batches = Array.from({ length: Math.ceil(ids.length / batchSize) }, (_, index) => ids.slice(index * batchSize, index * batchSize + batchSize));
   return (await Promise.all(batches.map(async (batch) => {
     const { data, error } = await fetch(batch);
     if (error) throw new Error(error.message);
@@ -89,8 +90,8 @@ async function loadCanonicalCustomerQueueFromDatabase(): Promise<CachedCanonical
   const read = createQueueReadPool(4);
   const fetchAll = <T,>(fetch: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>, pageSize = 1000) =>
     fetchQueuePages((from, to) => read(() => fetch(from, to)), 3, pageSize);
-  const fetchIds = <T,>(ids: string[], fetch: (batch: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) =>
-    fetchByIds(ids, (batch) => read(() => fetch(batch)));
+  const fetchIds = <T,>(ids: string[], fetch: (batch: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, batchSize = 180) =>
+    fetchByIds(ids, (batch) => read(() => fetch(batch)), batchSize);
   const [products, aliases, rawLines, fulfillmentRows, reviewedResolutions, mappingRows, archivedIdentityBySourceRecordId] = await Promise.all([
     fetchAll((from, to) => supabase.from("products").select("id,sku,canonical_name,source_record_id").order("id", { ascending: true }).range(from, to)),
     fetchAll((from, to) => supabase.from("product_aliases").select("product_id,alias").order("id", { ascending: true }).range(from, to)),
@@ -122,7 +123,8 @@ async function loadCanonicalCustomerQueueFromDatabase(): Promise<CachedCanonical
   const orderNumbers = [...new Set(queueLines.map((line) => line.shipping_orders?.order_number).filter((value): value is string => Boolean(value)))];
   const [qboInvoices, qboLines, qboParents, sourceOrders] = await Promise.all([
     fetchIds(sourceInvoiceIds, (ids) => supabase.from("qbo_invoices").select("id,raw_payload").in("id", ids)),
-    fetchIds(sourceInvoiceIds, (ids) => supabase.from("qbo_invoice_lines").select("id,qbo_invoice_id,qbo_line_id,qbo_sku,product_id,ordered_qty").in("qbo_invoice_id", ids)),
+    // A one-to-many line query keeps its smaller batch to avoid the API row cap.
+    fetchIds(sourceInvoiceIds, (ids) => supabase.from("qbo_invoice_lines").select("id,qbo_invoice_id,qbo_line_id,qbo_sku,product_id,ordered_qty").in("qbo_invoice_id", ids), 100),
     fetchIds(orderNumbers, (numbers) => supabase.from("shipping_orders").select("id,order_number,source_invoice_id,duplicate_of_order_id,cancellation_status,qbo_invoices(raw_payload,customers(company_name,full_name)),customers(company_name,full_name)").in("order_number", numbers).eq("source_type", "QBO_INVOICE")),
     fetchIds(sourceInvoiceIds, (ids) => supabase.from("shipping_orders").select("source_invoice_id,review_status,duplicate_of_order_id,cancellation_status").in("source_invoice_id", ids)),
   ]);
@@ -332,7 +334,7 @@ const getCachedCanonicalCustomerQueue = unstable_cache(
   // data cache can survive a deployment, so reusing the old key would keep
   // projecting a stale pre-fix queue for up to five minutes after a safe
   // identity-only correction ships.
-  ["canonical-customer-queue-read-model-v19-batched-invoice-payloads"],
+  ["canonical-customer-queue-read-model-v20-batched-invoice-payloads"],
   { revalidate: 300, tags: [CANONICAL_CUSTOMER_QUEUE_CACHE_TAG] },
 );
 

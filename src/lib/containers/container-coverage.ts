@@ -2,7 +2,7 @@ import { mergedLineSourceReservations } from "@/lib/fulfillment/line-source-rese
 import { inventoryCoverageSource } from "@/lib/orders/other-source-safety";
 import type { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { loadCanonicalCustomerQueue } from "@/lib/demand/canonical-customer-queue-loader";
-import { customerQueueObligationQty, dedupeDemandLines, isOpenDemandLine } from "@/lib/demand/product-demand";
+import { customerQueueObligationQty } from "@/lib/demand/product-demand";
 import { resolveProductCoverage, type OpenQueueLine, type ProductContainerSupply } from "@/lib/fulfillment/suggested-allocation";
 import { authoritativeStockProductIds, canonicalSkuKey } from "@/lib/products/canonical-sku";
 import { customerQueueProductKeys } from "@/lib/demand/customer-queue-product-keys";
@@ -63,34 +63,6 @@ type ContainerLineRow = {
   products?: { sku: string | null; canonical_name: string | null } | null;
 };
 
-type OpenOrderLineRow = {
-  id: string;
-  product_id: string | null;
-  approved_qty: number | null;
-  fulfilled_qty: number | null;
-  approval_status?: string | null;
-  fulfillment_status?: string | null;
-  qbo_invoice_line_id?: string | null;
-  source_record_id?: string | null;
-  parent_duplicate_of_order_id?: string | null;
-  parent_cancellation_status?: string | null;
-  parent_review_status?: string | null;
-  parent_qbo_voided?: boolean;
-  warehouse_status: string | null;
-  queue_position_start: number | null;
-  created_at: string;
-  products?: { sku: string | null; canonical_name: string | null } | null;
-  shipping_orders?: {
-    id: string;
-    order_number: string | null;
-    legacy_customer_name: string | null;
-    customers?: { company_name: string | null; full_name: string | null } | null;
-    duplicate_of_order_id?: string | null;
-    cancellation_status?: string | null;
-    review_status?: string | null;
-    qbo_invoices?: { invoice_number: string | null; raw_payload?: { PrivateNote?: string | null } | null } | null;
-  } | null;
-};
 
 function formatStatus(value: string | null | undefined) {
   if (!value) return "Pending";
@@ -124,7 +96,7 @@ async function loadContainerForecast(supabase: SupabaseAdmin, containerId: strin
   ]));
   const containerKeys = new Set(containerLines.map((line) => productKeyById.get(line.product_id ?? "") ?? canonicalSkuKey(line.products?.sku)).filter(Boolean));
   const productIds = [...productKeyById.entries()].filter(([, key]) => containerKeys.has(key)).map(([id]) => id);
-  if (!containerKeys.size || !productIds.length) return { productKeyById, productCodeById, rows: [] as ContainerForecastRow[], coverageByKey: new Map<string, ReturnType<typeof resolveProductCoverage>>() };
+  if (!containerKeys.size || !productIds.length) return { productKeyById, productCodeById, rows: [] as ContainerForecastRow[], receiptRows: [] as ContainerForecastRow[], coverageByKey: new Map<string, ReturnType<typeof resolveProductCoverage>>() };
 
   const [{ data: floorRows }, { data: supplyRows }] = await Promise.all([
     fetchQueuePages((from, to) => supabase.from("inventory_transactions").select("product_id,delta,source_type").in("product_id", productIds).eq("bucket", "ON_FLOOR").order("id").range(from, to), 3).then(data => ({ data })),
@@ -159,6 +131,7 @@ async function loadContainerForecast(supabase: SupabaseAdmin, containerId: strin
   const demandByKey = new Map<string, OpenQueueLine[]>();
   const metadata = new Map<string, Omit<ContainerForecastRow, "forecastSource" | "forecastSourceLabel" | "forecastQty" | "productCode" | "queuePositionLabel">>();
   const queuePositionLabelByLineId = new Map<string, string>();
+  const receiptEligibleIds = new Set<string>();
   for (const [productId, queueRows] of canonicalQueue.queueByProductId) {
     const key = productKeyById.get(productId);
     if (!key || !containerKeys.has(key)) continue;
@@ -167,8 +140,9 @@ async function loadContainerForecast(supabase: SupabaseAdmin, containerId: strin
       if (!line) continue;
       const start = Number.parseInt(queueRow.position.split("-")[0] ?? "", 10);
       queuePositionLabelByLineId.set(queueRow.lineId, queueRow.position);
-      const actual = (line.inventory_allocations ?? []).filter((allocation) => allocation.allocation_status !== "RELEASED" && allocation.source_type === "CONTAINER" && allocation.container_id === containerId).reduce((sum, allocation) => sum + Math.max(0, Number(allocation.quantity ?? 0)), 0);
       const sourceLines = canonicalQueue.canonicalLines.filter(candidate => canonicalQueue.queueByLineId.get(candidate.id)?.lineId === queueRow.lineId);
+      const actual = sourceLines.flatMap(source => source.inventory_allocations ?? []).filter((allocation) => allocation.allocation_status !== "RELEASED" && allocation.source_type === "CONTAINER" && allocation.container_id === containerId).reduce((sum, allocation) => sum + Math.max(0, Number(allocation.quantity ?? 0)), 0);
+      if (line.approval_status === "APPROVED" && !IN_WAREHOUSE_STATUSES.includes(line.warehouse_status ?? "")) receiptEligibleIds.add(queueRow.lineId);
       demandByKey.set(key, [...(demandByKey.get(key) ?? []), { id: queueRow.lineId, product_id: key, remaining_qty: queueRow.openQty, priority: "NORMAL", queue_position_start: Number.isFinite(start) ? start : null, approved_at: null, created_at: queueRow.orderCreatedAt ?? new Date(0).toISOString(), has_live_allocation: actual > 0, fulfillment_source: inventoryCoverageSource(line), ...mergedLineSourceReservations(queueRow.openQty, sourceLines.map(source => ({ remainingQty: Math.max(0, customerQueueObligationQty(source) - Number(source.fulfilled_qty ?? 0)), warehouseStatus: source.warehouse_status, allocations: source.inventory_allocations }))) }]);
       metadata.set(queueRow.lineId, { lineId: queueRow.lineId, orderId: queueRow.orderId, productId, invoice: queueRow.invoice, customer: line.shipping_orders?.qbo_invoices?.customers?.company_name ?? line.shipping_orders?.qbo_invoices?.customers?.full_name ?? line.shipping_orders?.legacy_customer_name ?? "Customer pending", sku: line.products?.sku ?? "SKU pending", remainingQty: queueRow.openQty, queuePosition: Number.isFinite(start) ? start : null, currentWarehouse: formatStatus(line.warehouse_status), isAssigned: actual > 0, createdAt: queueRow.orderCreatedAt ?? new Date(0).toISOString(), actuallyAssignedQty: actual });
     }
@@ -186,7 +160,7 @@ async function loadContainerForecast(supabase: SupabaseAdmin, containerId: strin
       rows.push({ ...base, productCode: productCodeById[base.productId] || base.sku, queuePositionLabel: queuePositionLabelByLineId.get(lineId) ?? "—", forecastSource: source?.sourceType ?? "UNASSIGNED", forecastSourceLabel: source?.sourceLabel ?? "Unassigned", forecastQty: currentContainer.reduce((sum, allocation) => sum + allocation.quantity, 0) });
     }
   }
-  return { productKeyById, productCodeById, rows: rows.sort((left, right) => (left.queuePosition ?? Number.MAX_SAFE_INTEGER) - (right.queuePosition ?? Number.MAX_SAFE_INTEGER)), coverageByKey };
+  return { productKeyById, productCodeById, receiptRows: rows.filter(row => receiptEligibleIds.has(row.lineId)), rows: rows.sort((left, right) => (left.queuePosition ?? Number.MAX_SAFE_INTEGER) - (right.queuePosition ?? Number.MAX_SAFE_INTEGER)), coverageByKey };
 }
 
 export async function loadContainerReceipt(supabase: SupabaseAdmin, containerId: string): Promise<ContainerReceipt> {
@@ -205,86 +179,16 @@ export async function loadContainerReceipt(supabase: SupabaseAdmin, containerId:
 
   const productIds = Array.from(new Set(containerLines.map((line) => line.product_id as string)));
 
-  const [{ data: allocationRows }, { data: openLineRows }] = await Promise.all([
-    supabase
-      .from("inventory_allocations")
-      .select("shipping_order_line_id")
-      .eq("container_id", containerId)
-      .eq("source_type", "CONTAINER")
-      .eq("allocation_status", "ALLOCATED"),
-    productIds.length
-      ? supabase
-          .from("shipping_order_lines")
-          .select(`
-            id,
-            product_id,
-            approved_qty,
-            fulfilled_qty,
-            approval_status,
-            fulfillment_status,
-            qbo_invoice_line_id,
-            source_record_id,
-            shipping_order_id,
-            warehouse_status,
-            queue_position_start,
-            created_at,
-            products (sku, canonical_name),
-            shipping_orders (
-              id,
-              order_number,
-              duplicate_of_order_id,
-              cancellation_status,
-              review_status,
-              legacy_customer_name,
-              customers (company_name, full_name),
-              qbo_invoices (invoice_number, raw_payload)
-            )
-          `)
-          .in("product_id", productIds)
-          .eq("approval_status", "APPROVED")
-          .neq("fulfillment_status", "FULFILLED")
-      : Promise.resolve({ data: [] }),
-  ]);
-
-  const assignedLineIds = new Set(
-    (allocationRows ?? [])
-      .map((row) => (row as { shipping_order_line_id: string | null }).shipping_order_line_id)
-      .filter((value): value is string => Boolean(value)),
-  );
-
-  const demandByProduct: DemandByProduct = {};
-  for (const productId of productIds) demandByProduct[productId] = [];
-
-  const activeOpenLines = ((openLineRows ?? []) as unknown as OpenOrderLineRow[]).map((line) => ({
-    ...line,
-    parent_duplicate_of_order_id: line.shipping_orders?.duplicate_of_order_id ?? null,
-    parent_cancellation_status: line.shipping_orders?.cancellation_status ?? null,
-    parent_review_status: line.shipping_orders?.review_status ?? null,
-    parent_qbo_voided: String(line.shipping_orders?.qbo_invoices?.raw_payload?.PrivateNote ?? "").trim().toUpperCase() === "VOIDED",
-  }));
-  for (const line of dedupeDemandLines(activeOpenLines)) {
-    if (!line.product_id || !demandByProduct[line.product_id]) continue;
-    if (IN_WAREHOUSE_STATUSES.includes(line.warehouse_status ?? "")) continue;
-    if (!isOpenDemandLine(line)) continue;
-
-    const remainingQty = Math.max(0, Number(line.approved_qty ?? 0) - Number(line.fulfilled_qty ?? 0));
-    if (remainingQty <= 0) continue;
-
-    const order = line.shipping_orders;
-    demandByProduct[line.product_id].push({
-      lineId: line.id,
-      orderId: order?.id ?? "",
-      productId: line.product_id,
-      invoice: order?.qbo_invoices?.invoice_number ?? order?.order_number ?? "—",
-      customer:
-        order?.customers?.company_name ?? order?.customers?.full_name ?? order?.legacy_customer_name ?? "Customer pending",
-      sku: line.products?.sku ?? line.products?.canonical_name ?? "SKU pending",
-      remainingQty,
-      queuePosition: line.queue_position_start ?? null,
-      currentWarehouse: formatStatus(line.warehouse_status),
-      isAssigned: assignedLineIds.has(line.id),
-      createdAt: line.created_at,
-    } satisfies DemandLine);
+  const demandByProduct: DemandByProduct = Object.fromEntries(productIds.map(id => [id, []]));
+  // Use the same physical obligations and queue positions as Inventory/Orders.
+  // Raw approved lines can contain both a legacy row and its QBO replacement;
+  // counting both spends receipt capacity twice and hides later customers.
+  for (const row of forecast.receiptRows) {
+    const productKey = forecast.productKeyById.get(row.productId);
+    const manifestProductId = productIds.includes(row.productId) ? row.productId
+      : productIds.find(id => forecast.productKeyById.get(id) === productKey);
+    if (!manifestProductId) continue;
+    demandByProduct[manifestProductId].push({ ...row, productId: manifestProductId });
   }
 
   const effectiveQtyByProduct: Record<string, number> = {};

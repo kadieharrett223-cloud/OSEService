@@ -60,6 +60,6 @@ it.each([false, true])("preserves identities and quantities while labeling %s re
   expect(result.productCodeById.lift).toBe("4PHR-9X");
   expect(result.forecastRows[0]).toMatchObject({ sku: "000012", productId: "lift", productCode: "4PHR-9X", queuePositionLabel: "5-12", forecastQty: received ? 0 : 3, remainingQty: 8 });
   expect(result.lines[0]).toMatchObject({ sku: "000012", expectedQty: 3, receivedQty: received ? 3 : 0 });
-  if (received) expect(result.rows[0]).toMatchObject({ coveredQty: 3, remainingQty: 8, queuePosition: 71 });
+  if (received) expect(result.rows[0]).toMatchObject({ coveredQty: 3, remainingQty: 8, queuePosition: 5 });
   expect(db.writes).not.toHaveBeenCalled();
 });

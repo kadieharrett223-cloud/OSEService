@@ -36,6 +36,7 @@ export type ContainerForecastRow = DemandLine & {
   forecastSource: "WAREHOUSE" | "CONTAINER" | "UNASSIGNED";
   forecastSourceLabel: string;
   forecastQty: number;
+  warehouseCoverageQty: number;
   actuallyAssignedQty: number;
 };
 
@@ -129,7 +130,7 @@ async function loadContainerForecast(supabase: SupabaseAdmin, containerId: strin
   }
   const canonicalLineById = new Map(canonicalQueue.canonicalLines.map((line) => [line.id, line]));
   const demandByKey = new Map<string, OpenQueueLine[]>();
-  const metadata = new Map<string, Omit<ContainerForecastRow, "forecastSource" | "forecastSourceLabel" | "forecastQty" | "productCode" | "queuePositionLabel">>();
+  const metadata = new Map<string, Omit<ContainerForecastRow, "forecastSource" | "forecastSourceLabel" | "forecastQty" | "warehouseCoverageQty" | "productCode" | "queuePositionLabel">>();
   const queuePositionLabelByLineId = new Map<string, string>();
   const receiptEligibleIds = new Set<string>();
   for (const [productId, queueRows] of canonicalQueue.queueByProductId) {
@@ -157,7 +158,7 @@ async function loadContainerForecast(supabase: SupabaseAdmin, containerId: strin
       if (!base) continue;
       const currentContainer = lineCoverage.allocations.filter((allocation) => allocation.sourceType === "CONTAINER" && allocation.sourceId === containerId);
       const source = currentContainer[0] ?? lineCoverage.allocations[0];
-      rows.push({ ...base, productCode: productCodeById[base.productId] || base.sku, queuePositionLabel: queuePositionLabelByLineId.get(lineId) ?? "—", forecastSource: source?.sourceType ?? "UNASSIGNED", forecastSourceLabel: source?.sourceLabel ?? "Unassigned", forecastQty: currentContainer.reduce((sum, allocation) => sum + allocation.quantity, 0) });
+      rows.push({ ...base, productCode: productCodeById[base.productId] || base.sku, queuePositionLabel: queuePositionLabelByLineId.get(lineId) ?? "—", forecastSource: source?.sourceType ?? "UNASSIGNED", forecastSourceLabel: source?.sourceLabel ?? "Unassigned", forecastQty: currentContainer.reduce((sum, allocation) => sum + allocation.quantity, 0), warehouseCoverageQty: lineCoverage.allocations.filter(allocation => allocation.sourceType === "WAREHOUSE").reduce((sum, allocation) => sum + allocation.quantity, 0) });
     }
   }
   return { productKeyById, productCodeById, receiptRows: rows.filter(row => receiptEligibleIds.has(row.lineId)), rows: rows.sort((left, right) => (left.queuePosition ?? Number.MAX_SAFE_INTEGER) - (right.queuePosition ?? Number.MAX_SAFE_INTEGER)), coverageByKey };

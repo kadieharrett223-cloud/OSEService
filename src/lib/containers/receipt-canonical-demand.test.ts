@@ -44,6 +44,9 @@ it("spends actual receipts once per canonical obligation, including product alia
   expect(receipt.rows.map(row => [row.lineId, row.orderId, row.productId, row.remainingQty, row.coveredQty, row.queuePosition])).toEqual([
     ["qbo", "first", "motor", 1, 1, 1], ["next", "second", "motor", 1, 1, 2],
   ]);
+  // A historical receipt can cover these units as a capacity preview while
+  // current owner stock is exhausted. It must never imply warehouse readiness.
+  expect(receipt.forecastRows.map(row => row.warehouseCoverageQty)).toEqual([0, 0]);
   expect(receipt.lines[0].demandQty).toBe(2);
   expect([...receipt.eligibleLineIds]).toEqual(["qbo", "next"]);
   expect(JSON.stringify(fixture)).toBe(before);

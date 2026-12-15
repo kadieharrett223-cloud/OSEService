@@ -113,9 +113,8 @@ export default async function ContainerDetailPage({
 
   const isReceived = coverage.isReceived;
   const customerDisplayByLineId = new Map(coverage.forecastRows.map((row) => [row.lineId, row]));
-  const eligibleLineIds = coverage.eligibleLineIds;
   const customerRows = isReceived
-    ? coverage.rows.map((row) => ({ ...row, containerQty: row.coveredQty, stockCovered: row.willMarkInWarehouse }))
+    ? coverage.rows.map((row) => ({ ...row, containerQty: row.coveredQty, stockCovered: (customerDisplayByLineId.get(row.lineId)?.warehouseCoverageQty ?? 0) >= row.remainingQty }))
     : coverage.forecastRows
         .filter((row) => row.forecastQty > 0)
         .map((row) => ({ ...row, containerQty: row.forecastQty, stockCovered: false }));
@@ -250,7 +249,7 @@ export default async function ContainerDetailPage({
             <h2 className="text-2xl font-semibold text-[#111827]">Customers On This Container</h2>
             <p className="mt-1 text-sm text-[#5a5a5a]">
               {isReceived
-                ? "Coverage below reflects the quantities actually received. Moving an order to In Warehouse stays a manual step."
+                ? "Receipt capacity below uses actual received quantities against the current customer queue. It is a preview, not a saved customer assignment. Warehouse Ready uses current Inventory coverage, including later shipments and recounts. Moving an order to In Warehouse stays a manual step."
                 : "Forecast based on expected quantities. Final coverage is calculated from the counts you record above."}
             </p>
           </div>
@@ -259,7 +258,7 @@ export default async function ContainerDetailPage({
         <div className="mt-4 rounded-lg border border-[#dbe5f0] bg-[#f8fbff] p-3 text-sm text-[#334155]">
           <p>
             {isReceived
-              ? `${eligibleLineIds.size} order line(s) have stock covered by this container. ${customerRows.filter((row) => !row.stockCovered).length} line(s) remain waiting.`
+              ? `${customerRows.filter((row) => row.stockCovered).length} order line(s) have current warehouse coverage. ${customerRows.filter((row) => !row.stockCovered).length} line(s) remain waiting.`
               : `Based on expected quantities, ${customerRows.length} customer line(s) are forecast to receive ${customerUnits} unit(s) from this container.`}
           </p>
           <p className="mt-1">Positions are on each product’s customer list, not a container-wide sequence. Ranges include all remaining units; Covered by Container shows only this container’s portion.</p>
@@ -273,9 +272,9 @@ export default async function ContainerDetailPage({
                 <th className="px-3 py-3 font-semibold">Invoice</th>
                 <th className="px-3 py-3 font-semibold">Customer</th>
                 <th className="px-3 py-3 font-semibold">Product Code</th>
-                <th className="px-3 py-3 font-semibold">Covered by Container</th>
+                <th className="px-3 py-3 font-semibold">{isReceived ? "Receipt Capacity" : "Covered by Container"}</th>
                 <th className="px-3 py-3 font-semibold">Qty Remaining</th>
-                <th className="px-3 py-3 font-semibold">Stock Covered</th>
+                <th className="px-3 py-3 font-semibold">Warehouse Ready</th>
                 <th className="px-3 py-3 font-semibold">Open</th>
               </tr>
             </thead>
@@ -329,8 +328,8 @@ export default async function ContainerDetailPage({
                   <th className="px-3 py-3 font-semibold">Product</th>
                   <th className="px-3 py-3 font-semibold">Expected</th>
                   <th className="px-3 py-3 font-semibold">Qty Received</th>
-                  <th className="px-3 py-3 font-semibold">{isReceived ? "Allocated" : "Forecast Allocated"}</th>
-                  <th className="px-3 py-3 font-semibold">{isReceived ? "Available to Sell" : "Forecast Available"}</th>
+                  <th className="px-3 py-3 font-semibold">{isReceived ? "Receipt Capacity Used" : "Forecast Allocated"}</th>
+                  <th className="px-3 py-3 font-semibold">{isReceived ? "Unused Receipt Capacity" : "Forecast Available"}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e5e7eb] bg-white">

@@ -57,8 +57,10 @@ export function sortCustomerQueue(items: CustomerQueueItem[]) {
 }
 
 function formatPriorityDate(value: string) {
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00`) : new Date(value);
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  // QBO payment dates are stored at UTC midnight; browser time zones must not
+  // turn that accounting date into the previous day.
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : new Date(value);
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
 function formatCurrency(value: number) {

@@ -23,6 +23,9 @@ export type PhysicalFulfillmentLine = {
   ordered_qty?: number | null;
   approved_qty?: number | null;
   fulfilled_qty?: number | null;
+  cancelled_qty?: number | null;
+  line_cancelled_at?: string | null;
+  line_cancellation_event_id?: string | null;
   legacy_item_code?: string | null;
   legacy_matched_item_code?: string | null;
   products?: { sku?: string | null; canonical_name?: string | null } | null;
@@ -40,6 +43,7 @@ export type CanonicalPhysicalLineItem = {
   sku: string | null;
   quantity: number;
   fulfilled: number;
+  cancelled?: number;
   remaining: number;
   line: PhysicalFulfillmentLine | null;
 };
@@ -51,6 +55,11 @@ export type CanonicalPhysicalOrderSummary = PhysicalFulfillmentTotals & {
 };
 
 const upper = (value: unknown) => String(value ?? "").trim().toUpperCase();
+
+/** Only a deliberate line cancellation closes a live invoice obligation. Old mapping repairs also used CANCELLED. */
+export function isDeliberatelyCancelledLine(line: PhysicalFulfillmentLine | null | undefined) {
+  return Boolean(line?.line_cancelled_at);
+}
 
 export function isNonInventoryPhysicalLine(line: PhysicalFulfillmentLine) {
   const text = [
@@ -96,17 +105,20 @@ export function getPhysicalFulfillmentTotals(
   lines: PhysicalFulfillmentLine[] | null | undefined,
   options: { manualMappingSkus?: Set<string> } = {},
 ): PhysicalFulfillmentTotals {
-  const physicalLines = getPhysicalFulfillmentLines(lines, options);
+  const physicalLines = (lines ?? []).filter(line => isPhysicalFulfillmentLine(line, options)
+    || (isDeliberatelyCancelledLine(line) && !isNonInventoryPhysicalLine(line)));
   const ordered = physicalLines.reduce((sum, line) => sum + physicalLineOrderedQty(line), 0);
   const fulfilled = physicalLines.reduce((sum, line) => {
     const basis = physicalLineOrderedQty(line);
     return sum + Math.min(basis, Math.max(0, Number(line.fulfilled_qty ?? 0)));
   }, 0);
+  const cancelled = physicalLines.reduce((sum, line) => sum + (isDeliberatelyCancelledLine(line)
+    ? Math.max(0, physicalLineOrderedQty(line) - Number(line.fulfilled_qty ?? 0)) : 0), 0);
 
   return {
     ordered,
     fulfilled,
-    remaining: Math.max(0, ordered - fulfilled),
+    remaining: Math.max(0, ordered - fulfilled - cancelled),
     lineCount: physicalLines.length,
   };
 }
@@ -236,15 +248,16 @@ export function getCanonicalPhysicalOrderSummary({
 }): CanonicalPhysicalOrderSummary {
   const sourceLines = lines ?? [];
   const linkedQboLineIds = new Set(sourceLines
-    .filter((line) => isPhysicalFulfillmentLine(line, { manualMappingSkus }))
+    .filter((line) => isPhysicalFulfillmentLine(line, { manualMappingSkus }) || isDeliberatelyCancelledLine(line))
     .map((line) => String(line.qbo_invoice_lines?.qbo_line_id ?? "").trim())
     .filter(Boolean));
   const invoiceItems = parseInvoicePhysicalItems(rawPayload, linkedQboLineIds, sourceLines.filter((line) =>
-    isPhysicalFulfillmentLine(line, { manualMappingSkus }),
+    isPhysicalFulfillmentLine(line, { manualMappingSkus }) || isDeliberatelyCancelledLine(line),
   ));
 
   if (invoiceItems.length === 0) {
-    const physicalLines = getPhysicalFulfillmentLines(sourceLines, { manualMappingSkus });
+    const physicalLines = sourceLines.filter(line => isPhysicalFulfillmentLine(line, { manualMappingSkus })
+      || (isDeliberatelyCancelledLine(line) && !isNonInventoryPhysicalLine(line)));
     const items = physicalLines.map((line, index) => {
       const quantity = physicalLineOrderedQty(line);
       const fulfilled = Math.min(quantity, Math.max(0, Number(line.fulfilled_qty ?? 0)));
@@ -253,27 +266,33 @@ export function getCanonicalPhysicalOrderSummary({
         sku: line.legacy_item_code ?? line.products?.sku ?? null,
         quantity,
         fulfilled,
-        remaining: Math.max(0, quantity - fulfilled),
+        cancelled: isDeliberatelyCancelledLine(line) ? Math.max(0, quantity - fulfilled) : 0,
+        remaining: isDeliberatelyCancelledLine(line) ? 0 : Math.max(0, quantity - fulfilled),
         line,
       };
     });
     const ordered = items.reduce((sum, item) => sum + item.quantity, 0);
     const fulfilled = items.reduce((sum, item) => sum + item.fulfilled, 0);
-    const remaining = Math.max(0, ordered - fulfilled);
+    const remaining = items.reduce((sum, item) => sum + item.remaining, 0);
     return { items, ordered, fulfilled, remaining, lineCount: items.length, isPartiallyFulfilled: fulfilled > 0 && remaining > 0, isComplete: ordered > 0 && remaining === 0 };
   }
 
   const usedLineIds = new Set<string>();
+  const cancelledQboLineIds = new Set(sourceLines.filter(isDeliberatelyCancelledLine)
+    .map(line => line.qbo_invoice_line_id).filter(Boolean));
   const items = invoiceItems.map((item) => {
     const explicitMatches = sourceLines
       .filter((candidate) => {
+        if (isDeliberatelyCancelledLine(candidate)
+          && candidate.qbo_invoice_lines?.qbo_line_id === item.key) return true;
         if (!isPhysicalFulfillmentLine(candidate, { manualMappingSkus })) return false;
         if (candidate.id && usedLineIds.has(candidate.id)) return false;
         return String(candidate.qbo_invoice_lines?.qbo_line_id ?? "").trim() === item.key;
       })
-      .sort(prioritizePhysicalFulfillmentLine);
+      .sort((a, b) => Number(isDeliberatelyCancelledLine(b)) - Number(isDeliberatelyCancelledLine(a)) || prioritizePhysicalFulfillmentLine(a, b));
     const skuMatches = sourceLines
       .filter((candidate) => {
+        if (candidate.qbo_invoice_line_id && cancelledQboLineIds.has(candidate.qbo_invoice_line_id)) return false;
         if (!isPhysicalFulfillmentLine(candidate, { manualMappingSkus })) return false;
         if (candidate.id && usedLineIds.has(candidate.id)) return false;
         return matchesPhysicalLineToInvoiceSku(candidate, item.sku, productIdBySku);
@@ -311,7 +330,13 @@ export function getCanonicalPhysicalOrderSummary({
         && (!candidate.id || !usedLineIds.has(candidate.id))
         && Number(candidate.fulfilled_qty ?? 0) > Number(explicitLine?.fulfilled_qty ?? 0))
       .sort(prioritizePhysicalFulfillmentLine)[0] ?? null : null;
-    const line = fulfilledExactSkuSibling ?? fulfilledProductSibling ?? explicitLine ?? skuMatches[0] ?? null;
+    // A legacy shipment representation may share this exact cancellation event
+    // without owning the QBO FK (the invoice row has a unique parent/product key).
+    // Keep that event's highest proven fulfillment, never a different same-SKU item.
+    const cancellationEvidence = explicitLine?.line_cancellation_event_id ? sourceLines
+      .filter(candidate => candidate.line_cancellation_event_id === explicitLine.line_cancellation_event_id)
+      .sort(prioritizePhysicalFulfillmentLine)[0] ?? explicitLine : explicitLine;
+    const line = isDeliberatelyCancelledLine(explicitLine) ? cancellationEvidence : fulfilledExactSkuSibling ?? fulfilledProductSibling ?? explicitLine ?? skuMatches[0] ?? null;
     if (line?.id) usedLineIds.add(line.id);
     const fulfilled = Math.min(item.quantity, Math.max(0, Number(line?.fulfilled_qty ?? 0)));
     return {
@@ -319,13 +344,14 @@ export function getCanonicalPhysicalOrderSummary({
       sku: item.sku,
       quantity: item.quantity,
       fulfilled,
-      remaining: Math.max(0, item.quantity - fulfilled),
+      cancelled: isDeliberatelyCancelledLine(line) ? Math.max(0, item.quantity - fulfilled) : 0,
+      remaining: isDeliberatelyCancelledLine(line) ? 0 : Math.max(0, item.quantity - fulfilled),
       line,
     };
   });
   const ordered = items.reduce((sum, item) => sum + item.quantity, 0);
   const fulfilled = items.reduce((sum, item) => sum + item.fulfilled, 0);
-  const remaining = Math.max(0, ordered - fulfilled);
+  const remaining = items.reduce((sum, item) => sum + item.remaining, 0);
   return { items, ordered, fulfilled, remaining, lineCount: items.length, isPartiallyFulfilled: fulfilled > 0 && remaining > 0, isComplete: ordered > 0 && remaining === 0 };
 }
 

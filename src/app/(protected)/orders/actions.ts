@@ -1,6 +1,7 @@
 "use server";
 
 import crypto from "node:crypto";
+import { cancelOrderLine, syncLineCancellationMemo, type LineCancellationEvent } from "@/lib/orders/line-cancellation";
 import { MAX_UPLOAD_BATCH_BYTES } from "@/lib/uploads/prepare-photo";
 import { loadOrderTableColumnSet } from "@/lib/orders/orders-schema-columns";
 import { hasMappingSourceProblem, MAPPING_SOURCE_ERROR } from "@/lib/orders/other-source-safety";
@@ -26,6 +27,69 @@ import { isNonInventoryPhysicalLine, type PhysicalFulfillmentLine } from "@/lib/
 function revalidateOrdersList() {
   revalidateOrdersProjection();
   revalidatePath("/orders");
+}
+
+function revalidateCancelledItem(orderIds: string[]) {
+  revalidateOrdersList();
+  for (const path of ["/inventory", "/containers", "/shipping-groups", "/dashboard"]) revalidatePath(path);
+  for (const id of orderIds) revalidatePath(`/orders/${id}`);
+}
+
+export async function cancelOrderLineAction(formData: FormData) {
+  const user = await requireUser();
+  const orderId = String(formData.get("orderId") ?? "");
+  const lineId = String(formData.get("lineId") ?? "");
+  if (!isUuid(orderId) || !isUuid(lineId)) throw new Error("Invalid order or item");
+  if (formData.get("confirmation") !== "CANCEL_REMAINING_ITEM") redirect(`/orders/${orderId}?error=Confirm+the+item+cancellation`);
+  const client = getSupabaseAdmin();
+  let event: LineCancellationEvent;
+  try {
+    event = await cancelOrderLine(client, { orderId, lineId, reason: String(formData.get("reason") ?? "").trim(),
+      expectedRemaining: Number(formData.get("expectedRemaining")), actorId: user.id });
+  } catch (error) {
+    redirect(`/orders/${orderId}?error=${encodeURIComponent(error instanceof Error ? error.message : "Cancellation failed")}`);
+  }
+  let memoStatus: string = "PENDING";
+  let warning = "";
+  try {
+    // Cancellation already committed. Failure here must never restore open demand.
+    await recalculateProductQueues(event.product_ids);
+    memoStatus = await syncLineCancellationMemo(client, event);
+  } catch (error) {
+    warning = error instanceof Error ? error.message : "Follow-up refresh incomplete";
+  } finally {
+    revalidateCancelledItem(event.order_ids);
+  }
+  const message = memoStatus === "SYNCED" ? "Item cancelled; QuickBooks internal note saved."
+    : memoStatus === "NOT_LINKED" ? "Item cancelled. No linked QuickBooks invoice."
+    : "Item cancelled. QuickBooks note pending; use Retry QuickBooks note on the cancelled item.";
+  redirect(`/orders/${orderId}?${warning ? "error" : "message"}=${encodeURIComponent(warning ? `${message} ${warning}` : message)}`);
+}
+
+export async function retryLineCancellationMemoAction(formData: FormData) {
+  await requireUser();
+  const orderId = String(formData.get("orderId") ?? "");
+  const lineId = String(formData.get("lineId") ?? "");
+  if (!isUuid(orderId) || !isUuid(lineId)) throw new Error("Invalid order or item");
+  const client = getSupabaseAdmin();
+  const { data: line, error } = await client.from("shipping_order_lines")
+    .select("line_cancellation_event_id").eq("id", lineId).eq("shipping_order_id", orderId).maybeSingle();
+  if (error || !line?.line_cancellation_event_id) redirect(`/orders/${orderId}?error=No+saved+item+cancellation+found`);
+  const result = await client.from("audit_log").select("details")
+    .eq("id", line.line_cancellation_event_id).eq("action", "ORDER_LINE_CANCELLED").maybeSingle();
+  if (result.error || !result.data?.details) redirect(`/orders/${orderId}?error=Cancellation+audit+could+not+be+verified`);
+  const event = result.data.details as unknown as LineCancellationEvent;
+  if (!event.line_ids.includes(lineId) || !event.order_ids.includes(orderId)) throw new Error("Cancellation identity mismatch");
+  let message: string;
+  try {
+    const status = await syncLineCancellationMemo(client, event);
+    message = status === "SYNCED" ? "QuickBooks cancellation note saved." : "Item remains cancelled; QuickBooks note is not yet saved.";
+  } catch (error) {
+    message = error instanceof Error ? error.message : "QuickBooks note retry failed";
+  } finally {
+    revalidateCancelledItem(event.order_ids);
+  }
+  redirect(`/orders/${orderId}?message=${encodeURIComponent(message)}`);
 }
 
 /**
@@ -935,7 +999,7 @@ async function activateExistingQuickbooksOrder(
 
   const { data: orderLines } = await adminClient
     .from("shipping_order_lines")
-    .select("id, qbo_invoice_line_id, legacy_item_code, product_id, ordered_qty, approved_qty, fulfilled_qty, approval_status, warehouse_status, allocation_status, fulfillment_status")
+    .select("id, qbo_invoice_line_id, legacy_item_code, product_id, ordered_qty, approved_qty, fulfilled_qty, line_cancelled_at, approval_status, warehouse_status, allocation_status, fulfillment_status")
     .eq("shipping_order_id", orderId);
 
   const aliasSkus = (invoiceLines ?? []).flatMap((line) => qboSkuCandidates(line.qbo_sku));

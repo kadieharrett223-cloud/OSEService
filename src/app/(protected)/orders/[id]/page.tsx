@@ -17,7 +17,8 @@ import {
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { buildShipmentEditLineState } from "@/lib/orders/shipment-edit-state";
 import { isAlwaysNonInventoryQuickbooksLine, qboSkuCandidates, quickbooksInventoryClassificationText } from "@/lib/orders/quickbooks-refresh";
-import { canonicalInvoiceDisplayLineIds, getCanonicalPhysicalOrderSummary, isRemainingPhysicalFulfillmentLine, matchesPhysicalLineToInvoiceDescription, matchesPhysicalLineToInvoiceSku, prioritizePhysicalFulfillmentLine, remainingCanonicalPhysicalLineIds } from "@/lib/orders/physical-fulfillment";
+import { LineCancellationPanel } from "./line-cancellation-panel";
+import { isDeliberatelyCancelledLine, canonicalInvoiceDisplayLineIds, getCanonicalPhysicalOrderSummary, isRemainingPhysicalFulfillmentLine, matchesPhysicalLineToInvoiceDescription, matchesPhysicalLineToInvoiceSku, prioritizePhysicalFulfillmentLine, remainingCanonicalPhysicalLineIds } from "@/lib/orders/physical-fulfillment";
 import { groupLogicalShipments } from "@/lib/orders/logical-shipment";
 import { formatSavedFulfillmentSource } from "@/lib/orders/fulfillment-source";
 import { customerQueueLabel } from "@/lib/orders/customer-queue-label";
@@ -87,6 +88,12 @@ type OrderDetailRow = {
     ordered_qty: number | null;
     approved_qty: number | null;
     fulfilled_qty: number | null;
+    cancelled_qty?: number | null;
+    line_cancelled_at?: string | null;
+    line_cancellation_event_id?: string | null;
+    line_cancellation_reason?: string | null;
+    line_cancellation_memo_status?: string | null;
+    line_cancellation_memo_error?: string | null;
     approval_status: string | null;
     warehouse_status: string | null;
     fulfillment_status: string | null;
@@ -587,6 +594,7 @@ function buildShippingOrderSelect(columnSet: Set<string>, lineColumnSet: Set<str
     "ordered_qty",
     "approved_qty",
     "fulfilled_qty",
+    "cancelled_qty", "line_cancelled_at", "line_cancellation_event_id", "line_cancellation_reason", "line_cancellation_memo_status", "line_cancellation_memo_error",
     "approval_status",
     "warehouse_status",
     "fulfillment_status",
@@ -757,7 +765,7 @@ export default async function OrderDetailPage({
   const [shippingOrderColumnSet, shippingOrderLineColumnSet, attachmentColumns, shipmentColumns, fulfillmentColumns] = await Promise.all([
     loadOrderTableColumnSet("shipping_orders", ["fulfillment_method", "cancellation_status", "cancellation_reason"]),
     loadOrderTableColumnSet("shipping_order_lines", [
-      "ordered_qty", "approved_qty", "fulfilled_qty", "approval_status", "warehouse_status", "fulfillment_status",
+      "ordered_qty", "approved_qty", "fulfilled_qty", "cancelled_qty", "line_cancelled_at", "line_cancellation_event_id", "line_cancellation_reason", "line_cancellation_memo_status", "line_cancellation_memo_error", "approval_status", "warehouse_status", "fulfillment_status",
       "allocation_status", "priority", "queue_position_start", "queue_position_count", "queue_position_override",
       "customer_queue_paused", "customer_queue_pause_reason",
       "queue_position_override_reason", "legacy_item_code", "legacy_matched_item_code", "legacy_container_assignment",
@@ -931,7 +939,7 @@ export default async function OrderDetailPage({
   const { data: siblingLineRows } = siblingOrderIds.length > 1
     ? await supabase
         .from("shipping_order_lines")
-        .select("id,shipping_order_id,product_id,ordered_qty,approved_qty,fulfilled_qty,approval_status,fulfillment_status,fulfillment_source,warehouse_status,queue_position_start,queue_position_count,source_record_id,qbo_invoice_line_id,legacy_item_code,legacy_matched_item_code,qbo_invoice_lines(qbo_line_id,qbo_sku,product_id),products(sku,canonical_name)")
+        .select("id,shipping_order_id,product_id,ordered_qty,approved_qty,fulfilled_qty,cancelled_qty,line_cancelled_at,line_cancellation_event_id,line_cancellation_reason,line_cancellation_memo_status,line_cancellation_memo_error,approval_status,fulfillment_status,fulfillment_source,warehouse_status,queue_position_start,queue_position_count,source_record_id,qbo_invoice_line_id,legacy_item_code,legacy_matched_item_code,qbo_invoice_lines(qbo_line_id,qbo_sku,product_id),products(sku,canonical_name)")
         .in("shipping_order_id", siblingOrderIds.filter((siblingOrderId) => siblingOrderId !== orderRecord.id))
     : { data: [] };
   const siblingPhysicalLines = (siblingLineRows ?? []) as unknown as Array<
@@ -1238,11 +1246,12 @@ export default async function OrderDetailPage({
   const coverageByVisibleItemKey = itemSourceCoverage(visibleItems.map(item => ({
     key: item.key,
     lineId: item.shippingLine?.id ?? item.key,
-    needed: isCancelled || item.isNonInventory ? 0 : Math.max(0, item.orderedQty - (fulfilledByVisibleItemKey.get(item.key) ?? 0)),
+    needed: isCancelled || isDeliberatelyCancelledLine(item.shippingLine) || item.isNonInventory ? 0 : Math.max(0, item.orderedQty - (fulfilledByVisibleItemKey.get(item.key) ?? 0)),
     coverage: item.shippingLine ? coverageByLineId.get(item.shippingLine.id) ?? null : null,
   })));
 
   function getItemSupplySnapshot(item: InvoiceItem): ItemSupplySnapshot {
+    if (isDeliberatelyCancelledLine(item.shippingLine)) return { comingFrom: "Cancelled", availability: "No active demand", fulfillment: "Cancelled", action: "Closed", coverage: null };
     if (item.isNonInventory) {
       return {
         comingFrom: "N/A",
@@ -1331,7 +1340,7 @@ export default async function OrderDetailPage({
   const warehouseCoverageByItemKey = itemWarehouseCoverage(visibleItems.map(item => ({
     key: item.key,
     lineId: item.shippingLine?.id ?? item.key,
-    needed: isCancelled || item.isNonInventory ? 0 : Math.max(0, item.orderedQty - (fulfilledByVisibleItemKey.get(item.key) ?? 0)),
+    needed: isCancelled || isDeliberatelyCancelledLine(item.shippingLine) || item.isNonInventory ? 0 : Math.max(0, item.orderedQty - (fulfilledByVisibleItemKey.get(item.key) ?? 0)),
     warehouseQty: supplyByVisibleItemKey.get(item.key)?.coverage?.warehouseQty ?? 0,
   })));
   const itemStockSummary = visibleItems.map((item) => {
@@ -1345,11 +1354,11 @@ export default async function OrderDetailPage({
     } : activeSupply;
     const orderedQty = item.isNonInventory ? 0 : Math.max(0, item.orderedQty);
     const fulfilled = Math.min(orderedQty, fulfilledByVisibleItemKey.get(item.key) ?? 0);
-    const needed = isCancelled ? 0 : Math.max(0, orderedQty - fulfilled);
+    const needed = isCancelled || isDeliberatelyCancelledLine(item.shippingLine) ? 0 : Math.max(0, orderedQty - fulfilled);
     const inStock = Math.min(needed, warehouseCoverageByItemKey.get(item.key) ?? 0);
     const fulfillmentSource = String(item.shippingLine?.fulfillment_source ?? "").toUpperCase();
     const completedStatus = completedItemStatus(orderedQty, needed, item.isNonInventory);
-    const status = isCancelled
+    const status = isCancelled || isDeliberatelyCancelledLine(item.shippingLine)
       ? "Cancelled"
       : completedStatus !== null
       ? completedStatus
@@ -1405,7 +1414,7 @@ export default async function OrderDetailPage({
     && !isServiceOnlyOrder
     && normalizedError.includes("no remaining physical inventory lines available for shipment selection");
   const derivedOverallStatus = totalUnitsNeeded === 0 && totalEligibleInventoryUnits > 0
-    ? "Fulfilled"
+    ? (operationalLines.some(isDeliberatelyCancelledLine) ? "Closed · cancelled items" : "Fulfilled")
     : totalUnitsShipped > 0
       ? "Partially Shipped"
       : requiresMappingReview
@@ -1463,6 +1472,9 @@ export default async function OrderDetailPage({
 
       {message ? (
         <div className="rounded-lg border border-[#bfdcc5] bg-[#f3fff6] p-3 text-sm text-[#0f5b28]">{message}</div>
+      ) : null}
+      {operationalLines.some(line => line.line_cancelled_at && !["SYNCED", "NOT_LINKED"].includes(line.line_cancellation_memo_status ?? "")) ? (
+        <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">An item is cancelled, but its QuickBooks note is still pending. Open the cancelled item below to retry the note.</p>
       ) : null}
 
       <ShipmentSelectionProvider>
@@ -1585,7 +1597,7 @@ export default async function OrderDetailPage({
                           && !["FULFILLED", "CANCELLED", "REMOVED", "DENIED"].includes(String(candidate.fulfillment_status ?? "").toUpperCase());
                       }) ?? null;
                     const lineRemainingQty = invoiceLine ? Math.max(0, Math.max(Number(invoiceLine.approved_qty ?? 0), Number(invoiceLine.ordered_qty ?? 0)) - Number(invoiceLine.fulfilled_qty ?? 0)) : 0;
-                    const shipmentLine = (invoiceLine && lineRemainingQty > 0 ? invoiceLine : fallbackShipmentLine)
+                    const shipmentLine = (isDeliberatelyCancelledLine(invoiceLine) ? invoiceLine : invoiceLine && lineRemainingQty > 0 ? invoiceLine : fallbackShipmentLine)
                       ?? invoiceLine
                       ?? null;
                     const line = shipmentLine;
@@ -1607,13 +1619,13 @@ export default async function OrderDetailPage({
                         <summary className="grid cursor-pointer grid-cols-[minmax(150px,2fr)_54px_54px_60px_minmax(90px,1fr)_74px_72px_74px] items-center gap-1.5 px-2 py-2.5 text-[13px] text-[#1f2937] list-none">
                           <span>
                             {!isCancelled && shipmentLine && !item.isNonInventory && isRemainingPhysicalFulfillmentLine(shipmentLine) && remainingQty > 0 ? <ShipmentSelectionCheckbox line={{ id: shipmentLine.id, ownerOrderId: lineOwnerOrderId, sku: item.sku ?? shipmentLine.products?.sku ?? "Item", remainingQty, defaultQty: Math.max(1, Math.min(remainingQty, inStock || remainingQty)), inStock, isReserved: ["IN_WAREHOUSE", "PICKED", "READY_TO_SHIP"].includes(String(shipmentLine.warehouse_status ?? "").toUpperCase()), fulfillmentSource: assignmentSourceDefault }} /> : null}
-                            <span className="font-semibold text-[#111827]">{item.sku ?? "—"}</span>
-                            <span className="mt-1 block text-xs text-[#64748b]">{descriptionSummary}</span>
+                            <span className={`font-semibold text-[#111827] ${isDeliberatelyCancelledLine(invoiceLine) ? "line-through" : ""}`}>{item.sku ?? "—"}</span>
+                            <span className={`mt-1 block text-xs text-[#64748b] ${isDeliberatelyCancelledLine(invoiceLine) ? "line-through" : ""}`}>{descriptionSummary}</span>
                           </span>
                           <span className="text-[12px]">{item.orderedQty}</span>
                           <span className="text-[12px]">{fulfilled}</span>
                           <span className="text-[12px]">{needed}</span>
-                          <span className="text-[11px] font-medium text-[#111827]">{line?.fulfillment_source === "CUSTOMER_NOT_READY" ? "Customer Not Ready" : line?.fulfillment_source === "DROPSHIP" ? `Dropship${line.fulfillment_supplier ? ` — ${line.fulfillment_supplier}` : ""}` : line?.fulfillment_source === "OTHER" ? `Other · NO stock deduction${line.fulfillment_notes ? ` — ${truncateText(line.fulfillment_notes, 32)}` : ""}` : supply.comingFrom}</span>
+                          <span className="text-[11px] font-medium text-[#111827]">{isDeliberatelyCancelledLine(line) ? "Cancelled" : line?.fulfillment_source === "CUSTOMER_NOT_READY" ? "Customer Not Ready" : line?.fulfillment_source === "DROPSHIP" ? `Dropship${line.fulfillment_supplier ? ` — ${line.fulfillment_supplier}` : ""}` : line?.fulfillment_source === "OTHER" ? `Other · NO stock deduction${line.fulfillment_notes ? ` — ${truncateText(line.fulfillment_notes, 32)}` : ""}` : supply.comingFrom}</span>
                           <span className="self-center text-center text-[11px] text-[#475569]">{supply.availability.replace(/^ETA /, "")}</span>
                           <span className="self-center text-center"><span className={`inline-flex rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${itemStatusClass(status)}`}>{status}</span></span>
                           <span>
@@ -1635,7 +1647,8 @@ export default async function OrderDetailPage({
                             )}
                           </span>
                         </summary>
-                        {line && !isCancelled && !item.isNonInventory ? <div className="border-t border-[#eef2f7] bg-[#fafbfc] px-4 py-4">
+                        {line && !isCancelled && (isDeliberatelyCancelledLine(line) || (!item.isNonInventory && isRemainingPhysicalFulfillmentLine(line))) ? <div className="px-4 py-3"><LineCancellationPanel orderId={lineOwnerOrderId} lineId={line.id} remainingQty={remainingQty} cancelledAt={line.line_cancelled_at} cancelledQty={line.cancelled_qty} reason={line.line_cancellation_reason} memoStatus={line.line_cancellation_memo_status} memoError={line.line_cancellation_memo_error} /></div> : null}
+                        {line && !isCancelled && !isDeliberatelyCancelledLine(line) && !item.isNonInventory ? <div className="border-t border-[#eef2f7] bg-[#fafbfc] px-4 py-4">
                           <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-[#dbe3ee] bg-white px-3 py-2 text-sm font-semibold text-[#334155]">
                             <span>FULFILLMENT · {item.sku ?? line.products?.sku ?? "Item"} · Qty {remainingQty}</span>
                             <span className="text-[#94a3b8]">→</span>

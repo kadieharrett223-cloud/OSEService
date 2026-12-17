@@ -57,6 +57,9 @@ type OrderSummary = {
     ordered_qty: number | null;
     approved_qty: number | null;
     fulfilled_qty: number | null;
+    cancelled_qty?: number | null;
+    line_cancelled_at?: string | null;
+    line_cancellation_event_id?: string | null;
     qbo_invoice_line_id?: string | null;
     qbo_invoice_lines?: { qbo_line_id: string | null; qbo_sku: string | null } | null;
     source_system: string | null;
@@ -158,6 +161,9 @@ async function getOrdersSourceFromDatabase() {
         ordered_qty,
         approved_qty,
         fulfilled_qty,
+        cancelled_qty,
+        line_cancelled_at,
+        line_cancellation_event_id,
         legacy_item_code,
         legacy_matched_item_code,
         source_record_id,
@@ -215,7 +221,7 @@ async function getOrdersSourceFromDatabase() {
 // inventory/queue readers to rebuild instead of using their already-warm caches.
 const getCachedOrdersSource = unstable_cache(
   async () => encodeQueueCache(await getOrdersSourceFromDatabase()),
-  ["orders-list-source-v1"],
+  ["orders-list-source-line-cancellation-v2"],
   { revalidate: 300, tags: [ORDERS_PROJECTION_CACHE_TAG, INVENTORY_READ_MODEL_CACHE_TAG, CANONICAL_CUSTOMER_QUEUE_CACHE_TAG] },
 );
 
@@ -250,7 +256,7 @@ export async function getCachedOrdersDataset() {
       if (remainingInWarehouse > 0) remainingStatusParts.push(`${remainingInWarehouse} in warehouse`);
       if (remainingIncoming > 0) remainingStatusParts.push(`${remainingIncoming} incoming`);
       if (remainingWaiting > 0) remainingStatusParts.push(`${remainingWaiting} waiting`);
-      const remainingStatus = classification.isCancelled ? "Cancelled" : remainingQty === 0 ? "Complete" : remainingStatusParts.length > 0 ? remainingStatusParts.join(" · ") : "Not in stock";
+      const remainingStatus = classification.isCancelled ? "Cancelled" : remainingQty === 0 ? (canonicalSummary.items.some(item => item.cancelled) ? "Closed · cancelled items" : "Complete") : remainingStatusParts.length > 0 ? remainingStatusParts.join(" · ") : "Not in stock";
       const tabs = ["orders", "new", "warehouse", "partial", "archived", "cancelled"].filter((tab) => matchesOrderTab(classification, tab));
       const searchable = [
         order.order_number,

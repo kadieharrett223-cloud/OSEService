@@ -59,7 +59,7 @@ async function loadFulfillmentEvidence(supabase: ReturnType<typeof getSupabaseAd
 
 const getCachedErpHealthFindings = unstable_cache(async () => {
   const supabase = getSupabaseAdmin();
-  const baseSelect = "id,order_number,source_type,review_status,duplicate_of_order_id,customers(company_name,full_name),qbo_invoices(invoice_number,raw_payload),shipping_order_lines(id,product_id,ordered_qty,approved_qty,fulfilled_qty,approval_status,fulfillment_status,warehouse_status,queue_position_start,queue_position_count,products(sku,canonical_name),inventory_allocations(quantity,source_type))";
+  const baseSelect = "id,order_number,source_type,review_status,duplicate_of_order_id,customers(company_name,full_name),qbo_invoices(invoice_number,raw_payload),shipping_order_lines(id,product_id,ordered_qty,approved_qty,fulfilled_qty,cancelled_qty,line_cancelled_at,line_cancellation_event_id,approval_status,fulfillment_status,warehouse_status,queue_position_start,queue_position_count,products(sku,canonical_name),inventory_allocations(quantity,source_type,allocation_status))";
   const primaryResult = await supabase.from("shipping_orders").select(`cancellation_status,${baseSelect}`).order("created_at", { ascending: false }).limit(500);
   const fallbackResult = primaryResult.error
     ? await supabase.from("shipping_orders").select(baseSelect).order("created_at", { ascending: false }).limit(500)
@@ -124,7 +124,7 @@ const getCachedErpHealthFindings = unstable_cache(async () => {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase
       .from("shipping_orders")
-      .select("id,order_number,source_type,source_system,source_invoice_id,duplicate_of_order_id,review_status,cancellation_status,legacy_customer_name,customers(company_name,full_name),shipping_order_lines(id,product_id,ordered_qty,approved_qty,fulfilled_qty,approval_status,fulfillment_status,products(sku,canonical_name))")
+      .select("id,order_number,source_type,source_system,source_invoice_id,duplicate_of_order_id,review_status,cancellation_status,legacy_customer_name,customers(company_name,full_name),shipping_order_lines(id,product_id,ordered_qty,approved_qty,fulfilled_qty,cancelled_qty,line_cancelled_at,line_cancellation_event_id,approval_status,fulfillment_status,products(sku,canonical_name))")
       .is("duplicate_of_order_id", null)
       .not("source_invoice_id", "is", null)
       .range(from, from + 999);

@@ -17,6 +17,12 @@ const preview = (s: QboForwardIntakeSnapshot) => buildQboForwardIntakePreview(s,
 const decision = (s: QboForwardIntakeSnapshot) => preview(s).lines[1]!.decision;
 
 describe("exact-source forward intake", () => {
+  it("does not re-import an exactly cancelled invoice obligation even if its physical parent representation changes", () => {
+    const s = snapshot();
+    s.resolutions = [{ qbo_invoice_line_id: "missing-line", status: "ACTIVE" }];
+    expect(decision(s)).toBe("CLOSED");
+    expect(preview(s).lines[0]?.decision).toBe("ALREADY_REPRESENTED");
+  });
   it("imports an unmapped paired label once when both approved aliases identify one active product", () => {
     const s = snapshot();
     s.invoiceLines[1] = { ...s.invoiceLines[1]!, qbo_sku: "4PHDXL-12A (4PHDXLA-12)", product_id: null };

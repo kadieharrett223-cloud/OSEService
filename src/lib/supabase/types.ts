@@ -487,6 +487,11 @@ export type Database = {
           approved_qty: number;
           fulfilled_qty: number;
           cancelled_qty: number;
+          line_cancelled_at: string | null;
+          line_cancellation_reason: string | null;
+          line_cancellation_event_id: string | null;
+          line_cancellation_memo_status: string | null;
+          line_cancellation_memo_error: string | null;
           approval_status: string;
           warehouse_status: string;
           allocation_status: string;
@@ -527,6 +532,11 @@ export type Database = {
           approved_qty?: number;
           fulfilled_qty?: number;
           cancelled_qty?: number;
+          line_cancelled_at?: string | null;
+          line_cancellation_reason?: string | null;
+          line_cancellation_event_id?: string | null;
+          line_cancellation_memo_status?: string | null;
+          line_cancellation_memo_error?: string | null;
           approval_status?: string;
           warehouse_status?: string;
           allocation_status?: string;
@@ -566,6 +576,11 @@ export type Database = {
           approved_qty?: number;
           fulfilled_qty?: number;
           cancelled_qty?: number;
+          line_cancelled_at?: string | null;
+          line_cancellation_reason?: string | null;
+          line_cancellation_event_id?: string | null;
+          line_cancellation_memo_status?: string | null;
+          line_cancellation_memo_error?: string | null;
           approval_status?: string;
           warehouse_status?: string;
           allocation_status?: string;

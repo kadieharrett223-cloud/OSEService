@@ -24,6 +24,7 @@ export type RefreshOrderLine = {
   ordered_qty?: number | null;
   approved_qty?: number | null;
   fulfilled_qty?: number | null;
+  line_cancelled_at?: string | null;
 };
 
 export type RefreshPlan = {
@@ -213,7 +214,8 @@ export function planQuickbooksOrderRefresh(
   orderLines: RefreshOrderLine[],
   productIdByAlias: Map<string, string>,
 ): RefreshPlan {
-  const existingByInvoiceLine = new Map(orderLines.map((line) => [line.qbo_invoice_line_id ?? "", line]));
+  // A durable cancellation wins over a shadow representation of the same exact QBO line.
+  const existingByInvoiceLine = new Map([...orderLines].sort((a, b) => Number(Boolean(a.line_cancelled_at)) - Number(Boolean(b.line_cancelled_at))).map((line) => [line.qbo_invoice_line_id ?? "", line]));
   const plan: RefreshPlan = { updates: [], inserts: [], skippedShipped: [], skippedUnmapped: [], removals: [], productIds: [] };
   const productIds = new Set<string>();
   const attachedLegacyLineIds = new Set<string>();
@@ -232,6 +234,7 @@ export function planQuickbooksOrderRefresh(
     const existing = existingByInvoiceLine.get(invoiceLine.id);
 
     if (existing) {
+      if (existing.line_cancelled_at) continue;
       // Shipped history is authoritative and must never be rewritten by a refresh.
       if (Number(existing.fulfilled_qty ?? 0) > 0) {
         plan.skippedShipped.push(existing.id);
@@ -272,6 +275,7 @@ export function planQuickbooksOrderRefresh(
     ));
     if (matchingLegacyLines.length === 1) {
       const legacyLine = matchingLegacyLines[0]!;
+      if (legacyLine.line_cancelled_at) continue;
       const legacyProductId = legacyLine.product_id ?? null;
       const resolvedProductId = productId ?? legacyProductId;
       if (resolvedProductId) {
@@ -306,6 +310,7 @@ export function planQuickbooksOrderRefresh(
 
   const currentInvoiceLineIds = new Set(invoiceLines.map((line) => line.id));
   for (const orderLine of orderLines) {
+    if (orderLine.line_cancelled_at) continue;
     if (!orderLine.qbo_invoice_line_id || currentInvoiceLineIds.has(orderLine.qbo_invoice_line_id)) continue;
     if (Number(orderLine.fulfilled_qty ?? 0) > 0) {
       plan.skippedShipped.push(orderLine.id);

@@ -97,4 +97,40 @@ it.skipIf(!process.env.OCC_RECONCILIATION_SNAPSHOT)('renders every stored order 
  expect(issues).toEqual([]);
  expect(listMismatches).toEqual([]);
  expect(queueComparisons).toEqual([]);
+ // Mutate only this in-memory fixture: verify the actual page/read models after
+ // a deliberate cancellation, including stale saved supply in the old snapshot.
+ const target=data.shipping_order_lines.find((line:any)=>line.qbo_invoice_line_id&&line.fulfilled_qty===0&&line.ordered_qty>0&&line.approval_status==='APPROVED'
+   && reports.some(r=>r.orderId===line.shipping_order_id&&!r.redirect&&r.rows?.some((row:any)=>row.lineId===line.id&&row.needed>0)));
+ expect(target,'snapshot needs one open mapped invoice item').toBeTruthy();
+ const beforeDetail=reports.find(r=>r.orderId===target.shipping_order_id);
+ const marker={line_cancelled_at:'2026-12-17T16:00:00Z',line_cancellation_reason:'Synthetic cancelled item',line_cancellation_memo_status:'FAILED',line_cancellation_memo_error:'Synthetic unavailable QBO',cancelled_qty:target.ordered_qty,fulfillment_status:'CANCELLED',approval_status:'REMOVED',allocation_status:'RELEASED',queue_position_start:null,queue_position_count:null};
+ for(const line of data.shipping_order_lines.filter((line:any)=>line.qbo_invoice_line_id===target.qbo_invoice_line_id)){
+   Object.assign(line,marker);
+   for(const copy of detailOrders.get(line.shipping_order_id)?.shipping_order_lines??[])if(copy.id===line.id)Object.assign(copy,marker);
+   for(const allocation of line.inventory_allocations??[])allocation.allocation_status='RELEASED';
+ }
+ data.reviewed_obligation_resolutions.push({qbo_invoice_line_id:target.qbo_invoice_line_id,resolution_type:'CANCELLED_CLOSED',status:'ACTIVE'});
+ fixture.model=null;
+ const afterModel=await loadInventoryDisplayModel();
+ expect(afterModel.canonicalQueue.queue.some(row=>row.lineId===target.id)).toBe(false);
+ expect(afterModel.displayRows.flatMap(row=>row.customerQueue).some(row=>row.lineId===target.id)).toBe(false);
+ const afterTree=await OrderPage({params:Promise.resolve({id:target.shipping_order_id}),searchParams:Promise.resolve({})});
+ let cancelledRow:any;let panel:any;let struck=false;let selected=false;
+ const inspect=(e:any)=>{if(!e||typeof e!=='object')return;if(Array.isArray(e)){e.forEach(inspect);return;}
+   if(e.props?.id===`line-${target.id}`)cancelledRow=e;
+   if(e.props?.lineId===target.id&&e.props?.cancelledAt)panel=e;
+   inspect(e.props?.children);
+ };inspect(afterTree);
+ expect(cancelledRow).toBeTruthy();expect(panel?.props.memoStatus).toBe('FAILED');
+ const summary=(React.Children.toArray(cancelledRow.props.children) as any[]).find(c=>c.type==='summary');
+ const cells=React.Children.toArray(summary.props.children) as any[];
+ expect(Number(text(cells[3]))).toBe(0);expect(text(cells[4])).toBe('Cancelled');expect(text(cells[6])).toBe('Cancelled');
+ const check=(e:any)=>{if(!e||typeof e!=='object')return;if(Array.isArray(e)){e.forEach(check);return;}
+   if(String(e.props?.className??'').includes('line-through'))struck=true;
+   if(e.props?.line?.id===target.id)selected=true;
+   check(e.props?.children);
+ };check(summary);expect(struck).toBe(true);expect(selected).toBe(false);
+ const afterSummary=getCanonicalPhysicalOrderSummary({rawPayload:detailOrders.get(target.shipping_order_id).qbo_invoices?.raw_payload,lines:detailOrders.get(target.shipping_order_id).shipping_order_lines});
+ expect(afterSummary.fulfilled).toBe(beforeDetail.physicalSummary.fulfilled);
+ console.log(JSON.stringify({syntheticCancellationPage:'passed',stockAndFulfillmentPreserved:true}));
 },600000);

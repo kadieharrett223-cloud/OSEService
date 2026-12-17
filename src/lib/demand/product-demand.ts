@@ -173,7 +173,7 @@ export function getCanonicalOpenDemandLines<T extends DemandLineLike>(
   completedQboInvoiceIds: ReadonlySet<string>,
   reviewedResolutions: readonly ReviewedObligationResolution[] = [],
 ) {
-  const terminalResolutions = reviewedResolutions.filter((resolution) => ["DUPLICATE", "REPLACED", "HISTORICAL_FULFILLMENT"].includes(resolution.resolution_type));
+  const terminalResolutions = reviewedResolutions.filter((resolution) => ["DUPLICATE", "REPLACED", "HISTORICAL_FULFILLMENT", "CANCELLED_CLOSED"].includes(resolution.resolution_type));
   // A completed QBO record is proof that any bridged/legacy representation
   // of that same obligation has no remaining customer demand. Apply this
   // before the rescue path below so an old approved row cannot be added back
@@ -208,10 +208,14 @@ export function getCanonicalOpenDemandLines<T extends DemandLineLike>(
   // suppress the current mapped line on an active QuickBooks order. QuickBooks is the current
   // invoice truth after a refresh; the local line status and fulfilled quantity decide when that
   // live obligation leaves the Customer List.
-  return dedupeDemandLines(withCurrentQuickBooksFulfillmentTruth([
+  const result = dedupeDemandLines(withCurrentQuickBooksFulfillmentTruth([
     ...canonicalCandidates,
     ...rescuedMappedLines,
   ])).filter(isOpenDemandLine);
+  // A deliberate item cancellation is a terminal operational decision, including
+  // any bridged shadow copy. Unlike old mapping reviews, it survives rescue/refresh.
+  return excludeReviewedObligationResolutions(result,
+    reviewedResolutions.filter(resolution => resolution.resolution_type === "CANCELLED_CLOSED"));
 }
 
 /**

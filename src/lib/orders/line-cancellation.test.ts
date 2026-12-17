@@ -93,8 +93,18 @@ describe("individual item cancellation", () => {
   });
   it("rejects an unsuccessful database cancellation before attempting any QuickBooks note", async () => {
     const client = { rpc: vi.fn().mockResolvedValue({ error: { message: "quantity changed" } }) } as unknown as SupabaseClient;
-    await expect(cancelOrderLine(client, { orderId: "order", lineId: "line", reason: "cancel", expectedRemaining: 2, actorId: "actor" })).rejects.toThrow("quantity changed");
+    await expect(cancelOrderLine(client, { orderId: "order", lineId: "line", reason: "cancel", expectedRemaining: 2, actorId: "actor", actorName: "Employee" })).rejects.toThrow("quantity changed");
     expect(memo).not.toHaveBeenCalled();
+  });
+  it("passes the authenticated login session identity separately from an employee foreign key", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: event, error: null });
+    const client = { rpc } as unknown as SupabaseClient;
+    const actorId = "4af182cb-eaa0-4a4a-af69-c909a044c588";
+    await expect(cancelOrderLine(client, { orderId: "order", lineId: "line", reason: "Customer cancelled", expectedRemaining: 2, actorId, actorName: "Kadie" })).resolves.toEqual(event);
+    expect(rpc).toHaveBeenCalledWith("cancel_shipping_order_line", {
+      p_order_id: "order", p_line_id: "line", p_reason: "Customer cancelled", p_expected_remaining: 2,
+      p_actor_id: actorId, p_actor_name: "Kadie",
+    });
   });
   it("persists a note failure and retries the same event without re-cancelling or touching stock", async () => {
     const eq = vi.fn().mockResolvedValue({ error: null });

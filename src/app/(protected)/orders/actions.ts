@@ -45,7 +45,7 @@ export async function cancelOrderLineAction(formData: FormData) {
   let event: LineCancellationEvent;
   try {
     event = await cancelOrderLine(client, { orderId, lineId, reason: String(formData.get("reason") ?? "").trim(),
-      expectedRemaining: Number(formData.get("expectedRemaining")), actorId: user.id });
+      expectedRemaining: Number(formData.get("expectedRemaining")), actorId: user.id, actorName: user.fullName });
   } catch (error) {
     redirect(`/orders/${orderId}?error=${encodeURIComponent(error instanceof Error ? error.message : "Cancellation failed")}`);
   }

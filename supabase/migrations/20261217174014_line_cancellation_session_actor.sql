@@ -1,0 +1,113 @@
+-- Accept OCC's actual authenticated session identity without inventing an employee row.
+-- The server still requires its signed login session; the RPC remains service_role only.
+drop function public.cancel_shipping_order_line(uuid,uuid,text,numeric,uuid);
+create function public.cancel_shipping_order_line(
+  p_order_id uuid, p_line_id uuid, p_reason text,
+  p_expected_remaining numeric, p_actor_id uuid, p_actor_name text
+) returns jsonb
+language plpgsql security invoker set search_path = public
+as $$
+declare
+  v_access_actor_id uuid;
+  v_order public.shipping_orders%rowtype;
+  v_target public.shipping_order_lines%rowtype;
+  v_qbo_line_id uuid;
+  v_candidates uuid[];
+  v_order_ids uuid[];
+  v_line_ids uuid[];
+  v_product_ids uuid[];
+  v_before jsonb;
+  v_details jsonb;
+  v_event uuid := gen_random_uuid();
+  v_remaining numeric;
+  v_max_fulfilled numeric;
+  v_sku text;
+  v_released numeric;
+begin
+  -- OCC authenticates an HMAC-signed session before the service-only RPC. Login
+  -- intentionally uses a fresh session UUID; it is not an access_users foreign key.
+  if p_actor_id is null or nullif(trim(p_actor_name), '') is null then
+    raise exception 'A signed-in employee is required';
+  end if;
+  select id into v_access_actor_id from public.access_users where id = p_actor_id;
+  select * into strict v_order from public.shipping_orders where id = p_order_id;
+  select array_agg(id order by id) into v_order_ids from public.shipping_orders
+    where id = p_order_id or (v_order.source_invoice_id is not null and source_invoice_id = v_order.source_invoice_id);
+  perform 1 from public.shipping_orders where id = any(v_order_ids) order by id for update;
+  select * into strict v_target from public.shipping_order_lines
+    where id = p_line_id and shipping_order_id = p_order_id for update;
+  if v_target.line_cancellation_event_id is not null then
+    select details into strict v_details from public.audit_log where id = v_target.line_cancellation_event_id;
+    return v_details || jsonb_build_object('status', 'already_cancelled');
+  end if;
+  if upper(coalesce(v_order.cancellation_status, '')) = 'CANCELLED' then raise exception 'Order is already cancelled'; end if;
+  if length(trim(coalesce(p_reason, ''))) < 3 or length(p_reason) > 1000 then raise exception 'Enter a reason between 3 and 1000 characters'; end if;
+  if upper(v_target.fulfillment_status) in ('CANCELLED','REMOVED','DENIED','FULFILLED') then raise exception 'This line is already closed'; end if;
+  v_remaining := greatest(v_target.ordered_qty, v_target.approved_qty) - v_target.fulfilled_qty;
+  if v_remaining <= 0 or p_expected_remaining is distinct from v_remaining then raise exception 'The remaining quantity changed. Refresh the order before cancelling'; end if;
+  v_qbo_line_id := v_target.qbo_invoice_line_id;
+  -- A legacy row can be linked only when one exact, live product/quantity obligation exists.
+  -- Never use invoice number or a fuzzy SKU to cancel another obligation.
+  if v_qbo_line_id is null and v_order.source_invoice_id is not null then
+    select array_agg(l.id) into v_candidates
+    from public.qbo_invoice_lines l join public.qbo_invoices i on i.id = l.qbo_invoice_id
+    where l.qbo_invoice_id = v_order.source_invoice_id and l.product_id = v_target.product_id
+      and l.ordered_qty = greatest(v_target.ordered_qty, v_target.approved_qty)
+      and exists(select 1 from jsonb_array_elements(coalesce(i.raw_payload->'Line','[]'::jsonb)) r where r->>'Id' = l.qbo_line_id);
+    if coalesce(cardinality(v_candidates), 0) <> 1 then
+      raise exception 'This historical item needs an exact invoice-line mapping before cancellation';
+    end if;
+    v_qbo_line_id := v_candidates[1];
+  end if;
+  if v_qbo_line_id is not null and not exists(select 1 from public.qbo_invoice_lines
+    where id = v_qbo_line_id and qbo_invoice_id = v_order.source_invoice_id) then
+    raise exception 'Invoice-line identity does not match this order';
+  end if;
+  select array_agg(l.id order by l.id) into v_line_ids from public.shipping_order_lines l
+    where l.shipping_order_id = any(v_order_ids) and (l.id = p_line_id
+      or (v_qbo_line_id is not null and l.qbo_invoice_line_id = v_qbo_line_id)
+      or (v_target.source_record_id is not null and l.source_record_id = v_target.source_record_id));
+  perform 1 from public.shipping_order_lines where id = any(v_line_ids) order by id for update;
+  select max(fulfilled_qty), array_agg(distinct product_id), jsonb_agg(to_jsonb(l) order by id)
+    into v_max_fulfilled, v_product_ids, v_before from public.shipping_order_lines l where id = any(v_line_ids);
+  if v_max_fulfilled <> v_target.fulfilled_qty or exists(select 1 from public.shipping_order_lines
+      where id = any(v_line_ids) and ((qbo_invoice_line_id is not null and qbo_invoice_line_id is distinct from v_qbo_line_id) or product_id <> v_target.product_id
+        or greatest(ordered_qty, approved_qty) <> greatest(v_target.ordered_qty, v_target.approved_qty)
+        or line_cancelled_at is not null)) then
+    raise exception 'Duplicate representations have conflicting quantities or history; review before cancellation';
+  end if;
+  select sku into v_sku from public.products where id = v_target.product_id;
+  select coalesce(sum(quantity),0) into v_released from public.inventory_allocations
+    where shipping_order_line_id = any(v_line_ids) and allocation_status <> 'RELEASED';
+  update public.inventory_allocations set allocation_status = 'RELEASED'
+    where shipping_order_line_id = any(v_line_ids) and allocation_status <> 'RELEASED';
+  update public.shipping_order_lines
+    set cancelled_qty = greatest(ordered_qty, approved_qty) - fulfilled_qty,
+        qbo_invoice_line_id = case when exists(select 1 from public.shipping_order_lines sibling
+          where sibling.shipping_order_id = shipping_order_lines.shipping_order_id
+            and sibling.id <> shipping_order_lines.id and sibling.qbo_invoice_line_id = v_qbo_line_id
+            and sibling.product_id = shipping_order_lines.product_id)
+          then qbo_invoice_line_id else coalesce(qbo_invoice_line_id, v_qbo_line_id) end,
+        line_cancelled_at = now(), line_cancellation_reason = trim(p_reason),
+        line_cancellation_event_id = v_event, line_cancellation_memo_status = 'PENDING',
+        approval_status = 'REMOVED', fulfillment_status = 'CANCELLED', allocation_status = 'RELEASED',
+        queue_position_start = null, queue_position_count = null,
+        suggested_assignment_source = null, suggested_container_id = null
+    where id = any(v_line_ids);
+  if v_qbo_line_id is not null or v_target.source_record_id is not null then
+    insert into public.reviewed_obligation_resolutions(source_record_id,qbo_invoice_line_id,resolution_type,resolution_note,reviewed_by)
+      values(v_target.source_record_id,v_qbo_line_id::text,'CANCELLED_CLOSED',trim(p_reason),v_access_actor_id);
+  end if;
+  v_details := jsonb_build_object('event_id',v_event,'order_id',p_order_id,'order_ids',v_order_ids,
+    'line_id',p_line_id,'line_ids',v_line_ids,'product_ids',v_product_ids,'qbo_invoice_line_id',v_qbo_line_id,
+    'sku',v_sku,'cancelled_qty',v_remaining,'fulfilled_qty_preserved',v_target.fulfilled_qty,
+    'reason',trim(p_reason),'actor_session_id',p_actor_id,'actor_name',trim(p_actor_name),'occurred_at',now(),'reservation_qty_released',v_released,'before',v_before,
+    'physical_stock_changed',false,'shipment_history_changed',false,'invoice_amounts_changed',false,
+    'memo_message',format('Item cancelled in OCC: %s; remaining quantity %s cancelled; %s already fulfilled unchanged. Reason: %s. Invoice amounts, payments and credits unchanged.',v_sku,v_remaining,v_target.fulfilled_qty,trim(p_reason)));
+  insert into public.audit_log(id,entity_type,entity_id,action,actor_id,details)
+    values(v_event,'shipping_order',p_order_id,'ORDER_LINE_CANCELLED',v_access_actor_id,v_details);
+  return v_details || jsonb_build_object('status','cancelled');
+end;
+$$;
+revoke all on function public.cancel_shipping_order_line(uuid,uuid,text,numeric,uuid,text) from public,anon,authenticated;
+grant execute on function public.cancel_shipping_order_line(uuid,uuid,text,numeric,uuid,text) to service_role;

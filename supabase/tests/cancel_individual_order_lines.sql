@@ -10,7 +10,8 @@ declare
   a uuid; result jsonb; repeated jsonb; before_hash text; after_hash text;
   blocked boolean; n integer;
 begin
-  select id into strict a from public.access_users where is_active limit 1;
+  -- Real OCC login generates a random session UUID with no access_users row.
+  a := gen_random_uuid();
   select md5(string_agg(to_jsonb(t)::text,'' order by id)) into before_hash from public.inventory_transactions t;
   insert into public.products(id,sku,canonical_name) values(p,'OCC-ROLLBACK-'||p,'Synthetic cancellation test');
   insert into public.containers(id,container_number) values(c,'OCC-ROLLBACK-'||c);
@@ -28,15 +29,17 @@ begin
   insert into public.inventory_allocations(shipping_order_line_id,product_id,source_type,container_id,quantity)
     values(l1,p,'FLOOR',null,2),(l2,p,'CONTAINER',c,2),(l3,p,'FLOOR',null,1);
   blocked := false;
-  begin perform public.cancel_shipping_order_line(o2,l1,'Wrong parent',2,a);
+  begin perform public.cancel_shipping_order_line(o2,l1,'Wrong parent',2,a,'Synthetic signed-in employee');
   exception when no_data_found then blocked := true; end;
   if not blocked then raise exception 'Cross-order cancellation was accepted'; end if;
   blocked := false;
-  begin perform public.cancel_shipping_order_line(o1,l1,'Stale quantity',3,a);
+  begin perform public.cancel_shipping_order_line(o1,l1,'Stale quantity',3,a,'Synthetic signed-in employee');
   exception when others then if sqlerrm like '%remaining quantity changed%' then blocked := true; else raise; end if; end;
   if not blocked then raise exception 'Stale quantity was accepted'; end if;
-  result := public.cancel_shipping_order_line(o1,l1,'Customer cancelled this lift only',2,a);
-  repeated := public.cancel_shipping_order_line(o2,l2,'Retry must reuse original evidence',2,a);
+  result := public.cancel_shipping_order_line(o1,l1,'Customer cancelled this lift only',2,a,'Synthetic signed-in employee');
+  repeated := public.cancel_shipping_order_line(o2,l2,'Retry must reuse original evidence',2,a,'Synthetic signed-in employee');
+  if result->>'actor_session_id' is distinct from a::text or result->>'actor_name' <> 'Synthetic signed-in employee' then raise exception 'Signed-session identity missing from audit'; end if;
+  if exists(select 1 from public.audit_log where id=(result->>'event_id')::uuid and actor_id is not null) then raise exception 'Synthetic session was treated as employee FK'; end if;
   if result->>'event_id' is distinct from repeated->>'event_id' then raise exception 'Cancellation replay created another event'; end if;
   select count(*) into n from public.shipping_order_lines where id in(l1,l2)
     and cancelled_qty=2 and fulfilled_qty=1 and ordered_qty=3 and approved_qty=3
@@ -82,13 +85,13 @@ begin
   insert into public.shipping_orders(id,source_invoice_id,review_status) values(legacy_order,legacy_invoice,'APPROVED');
   insert into public.shipping_order_lines(id,shipping_order_id,product_id,qbo_invoice_line_id,ordered_qty,approved_qty,fulfilled_qty,approval_status,fulfillment_status)
     values(legacy_line,legacy_order,p,null,3,3,1,'APPROVED','PARTIALLY_FULFILLED'),(legacy_shadow,legacy_order,p,legacy_qbo,3,3,0,'APPROVED','PENDING');
-  result := public.cancel_shipping_order_line(legacy_order,legacy_line,'Synthetic exact legacy cancellation',2,a);
+  result := public.cancel_shipping_order_line(legacy_order,legacy_line,'Synthetic exact legacy cancellation',2,a,'Synthetic signed-in employee');
   if (select count(*) from public.shipping_order_lines where id in(legacy_line,legacy_shadow) and line_cancellation_event_id=(result->>'event_id')::uuid and fulfillment_status='CANCELLED') <> 2 then raise exception 'Legacy QBO duplicate did not close'; end if;
   if (select fulfilled_qty from public.shipping_order_lines where id=legacy_line) <> 1 or (select fulfilled_qty from public.shipping_order_lines where id=legacy_shadow) <> 0 then raise exception 'Legacy shipment history changed'; end if;
   select md5(string_agg(to_jsonb(t)::text,'' order by id)) into after_hash from public.inventory_transactions t;
   if before_hash is distinct from after_hash then raise exception 'Cancellation changed physical stock'; end if;
-  if has_function_privilege('anon','public.cancel_shipping_order_line(uuid,uuid,text,numeric,uuid)','execute')
-    or has_function_privilege('authenticated','public.cancel_shipping_order_line(uuid,uuid,text,numeric,uuid)','execute') then raise exception 'Unauthorised cancellation RPC grant'; end if;
+  if has_function_privilege('anon','public.cancel_shipping_order_line(uuid,uuid,text,numeric,uuid,text)','execute')
+    or has_function_privilege('authenticated','public.cancel_shipping_order_line(uuid,uuid,text,numeric,uuid,text)','execute') then raise exception 'Unauthorised cancellation RPC grant'; end if;
 end;
 $$;
 rollback;

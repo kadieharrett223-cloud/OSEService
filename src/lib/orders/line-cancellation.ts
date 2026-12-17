@@ -42,11 +42,11 @@ export async function syncLineCancellationMemo(client: SupabaseClient, event: Li
 }
 
 export async function cancelOrderLine(client: SupabaseClient, input: {
-  orderId: string; lineId: string; reason: string; expectedRemaining: number; actorId: string;
+  orderId: string; lineId: string; reason: string; expectedRemaining: number; actorId: string; actorName: string | null;
 }) {
   const { data, error } = await client.rpc("cancel_shipping_order_line", {
     p_order_id: input.orderId, p_line_id: input.lineId, p_reason: input.reason,
-    p_expected_remaining: input.expectedRemaining, p_actor_id: input.actorId,
+    p_expected_remaining: input.expectedRemaining, p_actor_id: input.actorId, p_actor_name: input.actorName,
   });
   if (error) throw new Error(error.message);
   if (!data?.event_id) throw new Error("Cancellation result could not be verified. Refresh the order before retrying.");

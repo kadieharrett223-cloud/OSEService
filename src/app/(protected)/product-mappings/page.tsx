@@ -2,7 +2,7 @@ import { requireUser } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { createFocusedProductMappingAction, resolveProductMappingForSkuAction } from "./actions";
 import { ProductPicker } from "./product-picker";
-import { isMiscNonInventoryItem } from "@/lib/orders/misc-non-inventory";
+import { isAlwaysNonInventoryQuickbooksLine } from "@/lib/orders/quickbooks-refresh";
 
 type SearchParams = Promise<{ message?: string; error?: string; source_sku?: string; source_description?: string; order_id?: string }>;
 type MappingQueueRow = {
@@ -35,7 +35,7 @@ export default async function ProductMappingsPage({ searchParams }: { searchPara
   const supabase = getSupabaseAdmin();
   const focusedSourceSku = String(params.source_sku ?? "").trim().toUpperCase();
   const focusedDescription = String(params.source_description ?? "").trim();
-  const focusedNonInventory = isMiscNonInventoryItem(focusedSourceSku, focusedDescription);
+  const focusedNonInventory = isAlwaysNonInventoryQuickbooksLine({ qbo_sku: focusedSourceSku, source_description: focusedDescription });
   const [{ data: rawQueueRows, error: queueError }, { data: rawProducts, error: productsError }] = await Promise.all([
     supabase
       .from("manual_product_mapping_queue")
@@ -45,7 +45,7 @@ export default async function ProductMappingsPage({ searchParams }: { searchPara
     supabase.from("products").select("id, sku, canonical_name").eq("status", "Active").order("sku"),
   ]);
   const queueRows = (rawQueueRows as unknown as MappingQueueRow[] | null)?.filter((entry) =>
-    !isMiscNonInventoryItem(entry.source_sku, entry.source_description)
+    !isAlwaysNonInventoryQuickbooksLine({ qbo_sku: entry.source_sku, source_description: entry.source_description })
     && (!focusedSourceSku || entry.source_sku.trim().toUpperCase() === focusedSourceSku)) ?? null;
   const products = rawProducts as unknown as ProductRow[] | null;
   const mappingGroups = Array.from((queueRows ?? []).reduce((groups, entry) => {

@@ -7,7 +7,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { recalculateProductQueues } from "@/lib/product-queue";
 import { revalidateOrdersProjection } from "@/lib/orders/orders-projection-cache";
 import { isUnsafeGlobalProductAlias } from "@/lib/products/canonical-sku";
-import { isMiscNonInventoryItem } from "@/lib/orders/misc-non-inventory";
+import { isAlwaysNonInventoryQuickbooksLine } from "@/lib/orders/quickbooks-refresh";
 
 type MappingQueueEntry = {
   id: string;
@@ -119,8 +119,8 @@ export async function resolveManualProductMappingAction(formData: FormData) {
   if (entryError || !entry) {
     redirect(`/product-mappings?error=${encodeURIComponent(entryError?.message ?? "Mapping queue entry not found")}`);
   }
-  if (isMiscNonInventoryItem(entry.source_sku, entry.source_description)) {
-    redirect(`/product-mappings?message=${encodeURIComponent("Misc items are non-inventory; no mapping is required.")}`);
+  if (isAlwaysNonInventoryQuickbooksLine({ qbo_sku: entry.source_sku, source_description: entry.source_description })) {
+    redirect(`/product-mappings?message=${encodeURIComponent("This item is non-inventory; no mapping is required.")}`);
   }
 
   const affectedProductIds = new Set<string>([productId]);
@@ -180,8 +180,8 @@ export async function createFocusedProductMappingAction(formData: FormData) {
 
   const sourceSku = value(formData, "sourceSku");
   const sourceDescription = value(formData, "sourceDescription");
-  if (isMiscNonInventoryItem(sourceSku, sourceDescription)) {
-    redirect(`/product-mappings?message=${encodeURIComponent("Misc items are non-inventory; no mapping is required.")}`);
+  if (isAlwaysNonInventoryQuickbooksLine({ qbo_sku: sourceSku, source_description: sourceDescription })) {
+    redirect(`/product-mappings?message=${encodeURIComponent("This item is non-inventory; no mapping is required.")}`);
   }
   const productId = value(formData, "productId");
   const returnTo = value(formData, "returnTo");
@@ -280,8 +280,8 @@ export async function resolveProductMappingForSkuAction(formData: FormData) {
   await requireUser();
   const sourceSku = value(formData, "sourceSku");
   const sourceDescription = value(formData, "sourceDescription");
-  if (isMiscNonInventoryItem(sourceSku, sourceDescription)) {
-    redirect(`/product-mappings?message=${encodeURIComponent("Misc items are non-inventory; no mapping is required.")}`);
+  if (isAlwaysNonInventoryQuickbooksLine({ qbo_sku: sourceSku, source_description: sourceDescription })) {
+    redirect(`/product-mappings?message=${encodeURIComponent("This item is non-inventory; no mapping is required.")}`);
   }
   const productId = value(formData, "productId");
   const note = value(formData, "resolutionNote");

@@ -15,6 +15,16 @@ const cleanMappedPhysicalLine = {
 };
 
 describe("QBO forward intake classifier", () => {
+  it.each(["Dispatch", "Dispatch-1", "Dispatch-1 (deleted)"])("keeps %s travel charges out of mapping review and demand", (qbo_sku) => {
+    for (const product_id of [null, "stale-service-mapping"]) {
+      const demand = isInventoryDemandQuickbooksLine({ qbo_sku, product_id, ordered_qty: 1,
+        source_description: "Alaska Airlines Roundtrip tickets from SEA - SFO for 1/11-1/12" });
+      expect(demand).toBe(false);
+      expect(classifyQboForwardIntakeLine({ ...cleanMappedPhysicalLine, isInventoryDemandLine: demand, hasMappedProduct: Boolean(product_id) })).toBe("NO_INVENTORY_DEMAND");
+    }
+    expect(isInventoryDemandQuickbooksLine({ qbo_sku: "DISPATCH-KIT-12", ordered_qty: 1, product_id: "physical-kit" })).toBe(true);
+  });
+
   it("does not mistake a bundle discount in a lift description for a discount item", () => {
     expect(isInventoryDemandQuickbooksLine({ qbo_sku: "4PXW-10", product_id: "lift", ordered_qty: 6,
       source_description: "Olympic 4PXW-10 lift – 5% OFF BUNDLE DISCOUNT" })).toBe(true);

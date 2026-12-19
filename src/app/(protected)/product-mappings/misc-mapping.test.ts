@@ -18,9 +18,14 @@ vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdmin: () => ({ from(table: 
 import ProductMappingsPage from "./page";
 import { createFocusedProductMappingAction, resolveManualProductMappingAction, resolveProductMappingForSkuAction } from "./actions";
 
-it("keeps old Misc warnings and direct links from offering or saving a product mapping", async () => {
+it.each([
+  ["MISC ASSESSORIES", "Misc accessories"],
+  ["Dispatch-1", "Alaska Airlines Roundtrip tickets from SEA - SFO"],
+])("keeps non-inventory %s warnings and direct links from offering or saving a product mapping", async (sku, description) => {
+  fixture.entry.source_sku = sku;
+  fixture.entry.source_description = description;
   vi.stubGlobal("React", React);
-  const page: any = await ProductMappingsPage({ searchParams: Promise.resolve({ source_sku: "MISC ASSESSORIES" }) });
+  const page: any = await ProductMappingsPage({ searchParams: Promise.resolve({ source_sku: sku }) });
   const text = (node: any): string => typeof node === "string" ? node : Array.isArray(node) ? node.map(text).join("") : node?.props ? text(node.props.children) : "";
   expect(text(page)).toContain("no mapping required");
   expect(text(page)).not.toContain("Map This QuickBooks Item");
@@ -29,9 +34,9 @@ it("keeps old Misc warnings and direct links from offering or saving a product m
   visit(page);
   expect(forms).toEqual([]);
   const form = new FormData();
-  form.set("sourceSku", "MISC ASSESSORIES"); form.set("sourceDescription", "Misc accessories"); form.set("productId", "stale-product"); form.set("queueId", "misc");
+  form.set("sourceSku", sku); form.set("sourceDescription", description); form.set("productId", "stale-product"); form.set("queueId", "misc");
   for (const action of [createFocusedProductMappingAction, resolveManualProductMappingAction, resolveProductMappingForSkuAction]) {
-    await expect(action(form)).rejects.toThrow(/Misc.*non-inventory/);
+    await expect(action(form)).rejects.toThrow(/non-inventory/);
   }
   expect(fixture.writes).not.toHaveBeenCalled();
 });

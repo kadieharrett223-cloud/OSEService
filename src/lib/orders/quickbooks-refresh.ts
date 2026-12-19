@@ -203,6 +203,9 @@ export function isAlwaysNonInventoryQuickbooksLine(line: { qbo_sku?: string | nu
   // stay non-inventory, even if their descriptions also say "free".
   const description = withoutFreeShippingBenefits(String(line.source_description ?? "").trim().toLowerCase());
   return isMiscNonInventoryItem(line.qbo_sku, line.source_description)
+    // Dispatch is QBO's service-fee item. Its description can name travel
+    // costs instead of saying "service", so classify the exact item identity.
+    || qboSkuCandidates(line.qbo_sku).at(-1) === "DISPATCH"
     || sku === "note"
     || sku.startsWith("note:")
     // Accounting corrections must never become physical customer demand.

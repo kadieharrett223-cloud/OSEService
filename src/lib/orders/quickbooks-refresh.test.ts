@@ -262,6 +262,18 @@ describe("re-entering a QuickBooks invoice", () => {
     expect(plan.skippedUnmapped).toHaveLength(0);
   });
 
+  it("does not create fulfillment demand or mapping work for a Dispatch travel charge", () => {
+    const plan = planQuickbooksOrderRefresh(
+      [invoiceLine({ id: "travel-charge", qbo_sku: "Dispatch-1", product_id: "stale-service-mapping",
+        source_description: "Alaska Airlines Roundtrip tickets from SEA - SFO" })],
+      [], new Map([["DISPATCH-1", "stale-service-mapping"]]),
+    );
+    expect(plan.inserts).toEqual([]);
+    expect(plan.updates).toEqual([]);
+    expect(plan.removals).toEqual([]);
+    expect(plan.skippedUnmapped).toEqual([]);
+  });
+
   it.each(["Misc", "MISC ASSESSORIES", "Miscellaneous Accessories", "Misc Charge:MISC Service (deleted)"])("does not import or request mapping for %s", (sku) => {
     const plan = planQuickbooksOrderRefresh([invoiceLine({ qbo_sku: sku, product_id: "stale-product", ordered_qty: 1 })], [], new Map());
     expect(plan.inserts).toEqual([]);

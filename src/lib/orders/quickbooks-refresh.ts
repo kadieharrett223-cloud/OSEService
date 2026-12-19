@@ -194,6 +194,11 @@ export function quickbooksInventoryClassificationText(sku: string | null | undef
   return `${sku ?? ""} ${isModelSku ? "" : withoutFreeShippingBenefits(description)}`;
 }
 
+/** Exact QBO service-fee identity, including deleted/duplicate item-name variants. */
+export function isDispatchServiceQuickbooksItem(sku: string | null | undefined) {
+  return qboSkuCandidates(sku).at(-1) === "DISPATCH";
+}
+
 /** These rows cannot represent warehouse demand even when a stale mapping exists. */
 export function isAlwaysNonInventoryQuickbooksLine(line: { qbo_sku?: string | null; source_description?: string | null }) {
   const sku = String(line.qbo_sku ?? "").trim().toLowerCase();
@@ -205,7 +210,7 @@ export function isAlwaysNonInventoryQuickbooksLine(line: { qbo_sku?: string | nu
   return isMiscNonInventoryItem(line.qbo_sku, line.source_description)
     // Dispatch is QBO's service-fee item. Its description can name travel
     // costs instead of saying "service", so classify the exact item identity.
-    || qboSkuCandidates(line.qbo_sku).at(-1) === "DISPATCH"
+    || isDispatchServiceQuickbooksItem(line.qbo_sku)
     || sku === "note"
     || sku.startsWith("note:")
     // Accounting corrections must never become physical customer demand.

@@ -519,6 +519,7 @@ function parseQuickbooksInvoiceItems(rawPayload: unknown) {
       const normalizedSku = (sku ?? "").trim().toLowerCase();
       const normalizedLineText = quickbooksInventoryClassificationText(normalizedSku, normalizedDescription);
       const isNonInventory = detailType !== "SalesItemLineDetail"
+        || isAlwaysNonInventoryQuickbooksLine({ qbo_sku: sku, source_description: description })
         || normalizedDescription.startsWith("--")
         || normalizedSku === "note"
         || normalizedSku.startsWith("note:")

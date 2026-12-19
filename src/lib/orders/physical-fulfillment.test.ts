@@ -2,6 +2,19 @@ import { describe, expect, it } from "vitest";
 import { getCanonicalPhysicalOrderSummary, getPhysicalFulfillmentTotals, isNonInventoryPhysicalLine, matchesPhysicalLineToInvoiceDescription, matchesPhysicalLineToInvoiceSku, type PhysicalFulfillmentLine } from "./physical-fulfillment";
 import { isRemainingPhysicalFulfillmentLine } from "./physical-fulfillment";
 
+it("does not turn Dispatch airfare into an unshipped physical order or fulfillment selection", () => {
+  const rawPayload = { Line: [{ Id: "1", DetailType: "SalesItemLineDetail",
+    Description: "Alaska Airlines Roundtrip tickets from SEA - SFO",
+    SalesItemLineDetail: { Qty: 1, ItemRef: { name: "Dispatch-1" } } }] };
+  for (const lines of [[], [line({ legacy_item_code: "Dispatch-1" })]]) {
+    const summary = getCanonicalPhysicalOrderSummary({ rawPayload, lines });
+    expect(summary.ordered).toBe(0);
+    expect(summary.remaining).toBe(0);
+    expect(summary.items).toEqual([]);
+  }
+  expect(isRemainingPhysicalFulfillmentLine(line({ qbo_invoice_lines: { qbo_sku: "Dispatch-1" } }))).toBe(false);
+});
+
 it("does not identify an accessory as the host lift named in its compatibility description", () => {
   const accessory = { product_id: "jack", legacy_item_code: "YZRCJ-7", products: { sku: "000063", canonical_name: "YZRCJ-7 Rolling jack for 4PXL-10 / 4PHDA-11" } };
   expect(matchesPhysicalLineToInvoiceSku(accessory, "4PXL-10")).toBe(false);

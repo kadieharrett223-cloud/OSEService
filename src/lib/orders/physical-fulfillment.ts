@@ -1,6 +1,6 @@
 import { canonicalSkuKey } from "@/lib/products/canonical-sku";
 import { isMiscNonInventoryItem } from "./misc-non-inventory";
-import { qboSkuCandidates, withoutFreeShippingBenefits, quickbooksInventoryClassificationText } from "./quickbooks-refresh";
+import { qboSkuCandidates, withoutFreeShippingBenefits, quickbooksInventoryClassificationText, isDispatchServiceQuickbooksItem } from "./quickbooks-refresh";
 
 const NON_INVENTORY_TEXT = /discount|shipping|freight|delivery|sales tax|tax adjustment|synchrony\s+balance\s+adjustment|balance\s+adjustment.*refund|refund\s+error|\bnote\b|\bservice\b|\binstall(?:ation)?\b/i;
 const EXCLUDED_PHYSICAL_STATES = new Set(["CANCELLED", "REMOVED", "DENIED"]);
@@ -67,7 +67,8 @@ export function isNonInventoryPhysicalLine(line: PhysicalFulfillmentLine) {
     line.products?.sku,
     withoutFreeShippingBenefits(line.products?.canonical_name ?? ""),
   ].filter(Boolean).join(" ");
-  return isMiscNonInventoryItem(text, line.qbo_invoice_lines?.qbo_sku) || NON_INVENTORY_TEXT.test(text);
+  return [line.legacy_item_code, line.products?.sku, line.qbo_invoice_lines?.qbo_sku].some(isDispatchServiceQuickbooksItem)
+    || isMiscNonInventoryItem(text, line.qbo_invoice_lines?.qbo_sku) || NON_INVENTORY_TEXT.test(text);
 }
 
 export function physicalLineOrderedQty(line: PhysicalFulfillmentLine) {
@@ -141,6 +142,7 @@ function parseInvoicePhysicalItems(
     if (!sku && !description && detailType !== "SalesItemLineDetail") return null;
     const text = quickbooksInventoryClassificationText(sku, description);
     const isCommercialNonInventory = isMiscNonInventoryItem(sku, description)
+      || isDispatchServiceQuickbooksItem(sku)
       || description.startsWith("--")
       || /discount|shipping|freight|delivery|sales tax|tax adjustment|synchrony\s+balance\s+adjustment|balance\s+adjustment.*refund|refund\s+error|\bservice\b|\binstall(?:ation)?\b|\bfinance fee\b|\bfinancing fee\b/i.test(text);
     // A discount, freight, tax, or service row must never become a physical
